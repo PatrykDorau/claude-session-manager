@@ -8,6 +8,8 @@ import {
   applyWatched,
   applyName,
   applyFinished,
+  applyTicketOverride,
+  overrideTicket,
   type State
 } from '../src/main/store'
 
@@ -16,6 +18,7 @@ const base: State = {
   names: {},
   finished: [],
   finishOptOut: [],
+  ticketOverride: {},
   settings: {
     jiraBase: 'https://jira.example.com/browse/',
     jiraToken: '',
@@ -57,6 +60,22 @@ describe('store pure transforms', () => {
     expect(s.finished).toEqual(['a'])
     expect(s.finishOptOut).toEqual([])
   })
+  it('applyTicketOverride pins, marks not-a-task, and resets on null', () => {
+    let s: State = { ...base }
+    s = applyTicketOverride(s, 'a', 'ACKAN-1')
+    expect(s.ticketOverride).toEqual({ a: 'ACKAN-1' })
+    s = applyTicketOverride(s, 'b', '')
+    expect(s.ticketOverride).toEqual({ a: 'ACKAN-1', b: '' })
+    s = applyTicketOverride(s, 'a', null)
+    expect(s.ticketOverride).toEqual({ b: '' })
+  })
+  it('overrideTicket resolves auto vs pin vs not-a-task', () => {
+    expect(overrideTicket('ACKAN-1', undefined)).toBe('ACKAN-1')
+    expect(overrideTicket(null, undefined)).toBe(null)
+    expect(overrideTicket('ACKAN-1', '')).toBe(null)
+    expect(overrideTicket(null, 'ACKAN-9')).toBe('ACKAN-9')
+    expect(overrideTicket('ACKAN-1', 'ACKAN-9')).toBe('ACKAN-9')
+  })
 })
 
 describe('store io', () => {
@@ -69,6 +88,7 @@ describe('store io', () => {
       names: { x: 'n' },
       finished: ['f'],
       finishOptOut: ['o'],
+      ticketOverride: { z: 'ACKAN-1' },
       settings: {
         jiraBase: 'http://jira.local/',
         jiraToken: 'tok',

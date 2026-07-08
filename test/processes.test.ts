@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { extractResumeIds, probeCommand, mergedListHas } from '../src/main/processes'
+import { extractResumeIds, probeCommand, mergedListHas, branchTickets } from '../src/main/processes'
 
 describe('extractResumeIds', () => {
   it('pulls a single resume id', () => {
@@ -48,5 +48,18 @@ describe('mergedListHas', () => {
   })
   it('handles empty output', () => {
     expect(mergedListHas('', 'main')).toBe(false)
+  })
+})
+
+describe('branchTickets', () => {
+  it('keeps only ticket branches, first-seen per ticket, in order', () => {
+    const out = branchTickets('fix/ACKAN-1-a\nmain\nfeat/ACKAN-2-b\nchore/ACKAN-1-dupe\n')
+    expect(out).toEqual([
+      { ticket: 'ACKAN-1', branch: 'fix/ACKAN-1-a' },
+      { ticket: 'ACKAN-2', branch: 'feat/ACKAN-2-b' }
+    ])
+  })
+  it('is empty when no branch carries a ticket', () => {
+    expect(branchTickets('main\ndevelop\n')).toEqual([])
   })
 })
