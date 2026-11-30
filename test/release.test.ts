@@ -63,6 +63,11 @@ describe('releaseBlockers', () => {
     expect(releaseBlockers([check({ pipeline: null })], true)).toContain('MR !12: no pipeline on develop yet')
   })
 
+  it('names the GitLab error instead of a missing pipeline when the pipeline cannot be read', () => {
+    const blockers = releaseBlockers([check({ pipeline: null, pipelineError: 'HTTP 403' })], true)
+    expect(blockers).toEqual(['MR !12: could not read the pipeline (HTTP 403). The GitLab token needs Pipeline: Read and Deployment: Read'])
+  })
+
   const expectPipelineBlocker = (status: string): void => {
     expect(releaseBlockers([check({ pipeline: { id: 1, status } })], true)).toContain(`MR !12: pipeline ${status}`)
   }

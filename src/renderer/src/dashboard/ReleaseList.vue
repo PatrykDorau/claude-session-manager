@@ -57,7 +57,10 @@ const deploysText = (c: ReleaseCheck): string => {
   if (c.deploys === null) return 'deploys unknown'
   return c.deploys.length ? c.deploys.map(deployText).join(', ') : 'no deploy'
 }
-const pipelineText = (c: ReleaseCheck): string => (c.pipeline ? `pipeline ${c.pipeline.status}` : 'no pipeline')
+const pipelineText = (c: ReleaseCheck): string => {
+  if (c.pipelineError) return 'pipeline unknown'
+  return c.pipeline ? `pipeline ${c.pipeline.status}` : 'no pipeline'
+}
 
 watch(candidateSignature, check, { immediate: true })
 </script>

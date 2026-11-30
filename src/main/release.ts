@@ -40,9 +40,10 @@ export const parseDeploys = (json: unknown, pipelineId: number): ReleaseDeploy[]
   return asList(json).filter(isPipelineDeploy).map(toReleaseDeploy)
 }
 
-const checkBlockers = ({ mr, pipeline, deploys }: ReleaseCheck): string[] => {
+const checkBlockers = ({ mr, pipeline, pipelineError, deploys }: ReleaseCheck): string[] => {
   const label = `MR !${mr.iid}`
   if (mr.state === 'opened') return [`${label} still open`]
+  if (pipelineError) return [`${label}: could not read the pipeline (${pipelineError}). The GitLab token needs Pipeline: Read and Deployment: Read`]
   if (!pipeline) return [`${label}: no pipeline on ${mr.targetBranch} yet`]
   const pipelineBlockers = pipeline.status === 'success' ? [] : [`${label}: pipeline ${pipeline.status}`]
   const isUnsuccessfulDeploy = (d: ReleaseDeploy): boolean => d.status !== 'success'
@@ -158,10 +159,10 @@ export const findTestCases = (root: string, key: string): string | null => {
   }
 }
 
-const fetchPipeline = async (base: string, token: string, mr: ReleaseMr): Promise<{ id: number; status: string } | null> => {
+const fetchPipeline = async (base: string, token: string, mr: ReleaseMr): Promise<{ pipeline: { id: number; status: string } | null; pipelineError: string | null }> => {
   const path = `/projects/${mr.projectId}/pipelines?sha=${encodeURIComponent(mr.mergeSha ?? '')}&ref=${encodeURIComponent(mr.targetBranch)}&order_by=id&sort=desc&per_page=1`
   const { json, problem } = await request(base, token, 'GET', path)
-  return problem ? null : parsePipeline(json)
+  return problem ? { pipeline: null, pipelineError: problem } : { pipeline: parsePipeline(json), pipelineError: null }
 }
 
 const fetchDeploys = async (base: string, token: string, mr: ReleaseMr, pipelineId: number): Promise<ReleaseDeploy[] | null> => {
@@ -172,8 +173,8 @@ const fetchDeploys = async (base: string, token: string, mr: ReleaseMr, pipeline
 
 const checkMr = async (base: string, token: string, mr: ReleaseMr): Promise<ReleaseCheck> => {
   if (mr.state !== 'merged' || !mr.mergeSha) return { mr, pipeline: null, deploys: [] }
-  const pipeline = await fetchPipeline(base, token, mr)
-  return { mr, pipeline, deploys: pipeline ? await fetchDeploys(base, token, mr, pipeline.id) : [] }
+  const { pipeline, pipelineError } = await fetchPipeline(base, token, mr)
+  return { mr, pipeline, pipelineError, deploys: pipeline ? await fetchDeploys(base, token, mr, pipeline.id) : [] }
 }
 
 export const checkRelease = async (

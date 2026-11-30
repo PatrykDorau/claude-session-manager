@@ -142,7 +142,6 @@ import { serverAction, createStartRequests, userStartAnswer, waitingAgentReply }
 import { taskContext, startPrompt, parseBgId, ticketPrefix, repoRoots, startArgs, claudeExeCandidates, attachCommand, repoForProject, reviewArgs, addressArgs, addressFollowUp, scoreArgs, insightsTestArgs, warmUpTask, mediaFiles } from './tasks'
 import { searchIssues, fetchDescription, postComment, fetchTransitions, doTransition, fetchTicketDetail, fetchPriority, releaseTransition, unassignIssue, fetchStatus } from './jira'
 import { checkRelease, isReleasable, releaseTicket, findTestCases, type ReleaseDeps } from './release'
-import { internalReleaseRow, internalReleaseTicket, internalReleaseBlocker, type InternalReleaseDeps } from './internalrelease'
 import { isSafeRef, worktreeForBranch, parseStatusPaths, safeRelPath, parseStatus, isNoisePath, parseNameStatus, countChanges, parseGrep, searchArgs, parseNumstat, parseRawBlobs, type CodeMatch, type LineCounts } from './ide'
 import { parseExplainDoc, explainArgs, explainName } from './explaindoc'
 import { buildCatalog, readCatalogItem, isInsideDir } from './catalog'
@@ -197,7 +196,7 @@ import {
   type MergeOptions
 } from './mractions'
 import { anchorPosition, withDraftTitle, commentableState, reviewConfirm, explanationFiles } from './mrreview'
-import type { MrCommentable, MrLineAnchor, MrLinePosition, MrReviewAction, ReleaseResult, ReleaseRow, InternalReleaseRow } from '../renderer/src/types'
+import type { MrCommentable, MrLineAnchor, MrLinePosition, MrReviewAction, ReleaseResult, ReleaseRow } from '../renderer/src/types'
 import { clearInheritedSessionMarker } from './env'
 import { nearestEdge, dockBounds, pickDisplay } from './dock'
 import { registerAppBar, unregisterAppBar } from './appbar'
@@ -4866,49 +4865,6 @@ ${text.length > 600 ? `${text.slice(0, 600)}…` : text}` : line
     for (const key of ready) done.push(await releaseTicket(key, deps))
     void refreshMyTasks()
     return [...skipped, ...done]
-  })
-  ipcMain.handle('internal-release-check', async (_e, tickets: { key: string; summary: string; status: string }[]): Promise<InternalReleaseRow[]> => {
-    const gitlabToken = appState.settings.gitlabToken.trim()
-    const jiraToken = appState.settings.jiraToken.trim()
-    if (!gitlabToken) return []
-    const rows: InternalReleaseRow[] = []
-    for (const ticket of tickets ?? []) {
-      const { checks } = await checkRelease(appState.settings.gitlabBase, gitlabToken, ticket, opisDir())
-      const transitions = jiraToken ? await fetchTransitions(appState.settings.jiraBase, jiraToken, ticket.key) : null
-      rows.push(internalReleaseRow(ticket, checks, transitions))
-    }
-    return rows
-  })
-  ipcMain.handle('internal-release-run', async (_e, requestedKeys: string[]): Promise<ReleaseResult[]> => {
-    const keys = Array.isArray(requestedKeys) ? requestedKeys : []
-    const jiraToken = appState.settings.jiraToken.trim()
-    const gitlabToken = appState.settings.gitlabToken.trim()
-    const toError = (key: string, error: string): ReleaseResult => ({ key, error, done: [] })
-    const toMissingTokenError = (key: string): ReleaseResult => toError(key, 'Add a Jira and GitLab token in Settings first')
-    if (!jiraToken || !gitlabToken) return keys.map(toMissingTokenError)
-    const base = appState.settings.jiraBase
-    const skipped: ReleaseResult[] = []
-    const ready: string[] = []
-    for (const key of keys) {
-      const issue = await fetchIssue(base, jiraToken, key)
-      const status = issue?.status ?? null
-      const { checks } = issue ? await checkRelease(appState.settings.gitlabBase, gitlabToken, { key, summary: issue.summary ?? '', status: issue.status }, opisDir()) : { checks: [] }
-      const blocker = internalReleaseBlocker(key, status, checks)
-      if (blocker) skipped.push(toError(key, blocker))
-      else ready.push(key)
-    }
-    if (!ready.length) return skipped
-    const detail = `${ready.join('\n')}\n\nMoves each to Internal release and removes you as assignee. No comment is posted.`
-    if (!(await confirmMr(`Move ${ready.length} ticket(s) to Internal release?`, 'Move to Internal release', detail))) return []
-    const readStatus = async (key: string): Promise<string | null> => (await fetchIssue(base, jiraToken, key))?.status ?? null
-    const readTransitions = (key: string): ReturnType<typeof fetchTransitions> => fetchTransitions(base, jiraToken, key)
-    const runTransition = (key: string, id: string): Promise<boolean> => doTransition(base, jiraToken, key, id)
-    const removeAssignee = (key: string): Promise<boolean> => unassignIssue(base, jiraToken, key)
-    const deps: InternalReleaseDeps = { status: readStatus, transitions: readTransitions, transition: runTransition, unassign: removeAssignee }
-    const results: ReleaseResult[] = []
-    for (const key of ready) results.push(await internalReleaseTicket(key, deps))
-    void refreshMyTasks()
-    return [...skipped, ...results]
   })
   ipcMain.handle('mr-review', async (_e, key: string, action: MrReviewAction) => {
     const found = mrForAction(key)
