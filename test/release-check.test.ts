@@ -44,6 +44,7 @@ describe('checkRelease', () => {
         {
           mr: { iid: 12, projectId: 7, state: 'merged', title: 'SOFNJJ-2388 x', url: 'u', targetBranch: 'develop', mergeSha: 'abc', mergedAt: '2026-01-01T10:00:00Z' },
           pipeline: { id: 99, status: 'success' },
+          pipelineError: null,
           deploys: [{ environment: 'test', status: 'success' }]
         }
       ]

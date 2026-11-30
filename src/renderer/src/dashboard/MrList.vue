@@ -12,6 +12,7 @@ import { useManualOrder } from './useOrder'
 import { splitStarred, starredBlock, sortByStatus } from './order'
 import SessionBadge from './SessionBadge.vue'
 import SessionWorkList from './SessionWorkList.vue'
+import ReleaseList from './ReleaseList.vue'
 import { mrListTarget, sessionWorkRows, WITH_SESSION_FLAG } from './sessionwork'
 import type { TaskRow } from '../taskview'
 import { isReplyUnseen, seenReplies } from './mrreplies'
@@ -33,6 +34,11 @@ const isWithSession = ref(readFlag(WITH_SESSION_FLAG))
 const setWithSession = (next: boolean): void => {
   isWithSession.value = next
   writeSize(WITH_SESSION_FLAG, next)
+}
+const isReadyForTesting = ref(readFlag('dash.readyForTesting'))
+const setReadyForTesting = (next: boolean): void => {
+  isReadyForTesting.value = next
+  writeSize('dash.readyForTesting', next)
 }
 const workRows = computed(() => sessionWorkRows(props.tasks ?? [], props.rows, props.sessions ?? [], props.myName ?? null))
 const openWorkTicket = (key: string): void => {
@@ -174,11 +180,13 @@ const updatedAgo = (row: MrRow): string => {
       <label title="Only merge requests with a Claude session active since midnight"><input :checked="isTodayOnly" type="checkbox" @change="setTodayOnly(($event.target as HTMLInputElement).checked)" />Today</label>
       <label title="Sort by session status: needs you, working, idle, then merge requests without a session"><input :checked="isStatusSort" type="checkbox" @change="setStatusSort(($event.target as HTMLInputElement).checked)" />By status</label>
       <label title="One list of tickets, your merge requests and other people's merge requests that have a running Claude session"><input :checked="isWithSession" type="checkbox" @change="setWithSession(($event.target as HTMLInputElement).checked)" />With session</label>
+      <label title="Your merged tickets waiting for internal release: pipeline, deploys and test cases, then moving them to Internal testing with the test cases as a comment"><input :checked="isReadyForTesting" type="checkbox" @change="setReadyForTesting(($event.target as HTMLInputElement).checked)" />Ready for testing</label>
       <button class="toggle" :class="{ on: isAllProjects }" @click="toggleAllProjects">
         {{ isAllProjects ? 'My projects' : 'All projects' }}
       </button>
     </div>
-    <SessionWorkList v-if="isWithSession" :rows="workRows" :selected-key="selectedKey" @select-ticket="openWorkTicket" @select-mr="emit('select', $event)" />
+    <ReleaseList v-if="isReadyForTesting" :rows="tasks ?? []" @select="emit('open-ticket', $event)" />
+    <SessionWorkList v-else-if="isWithSession" :rows="workRows" :selected-key="selectedKey" @select-ticket="openWorkTicket" @select-mr="emit('select', $event)" />
     <template v-else>
 
     <div v-if="error" class="note">
