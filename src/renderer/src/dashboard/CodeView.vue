@@ -37,7 +37,24 @@ import { parseVersionLink } from './mrhtml'
 import { clampSize, readSize, writeSize, readFlag } from './dashboard'
 import { mapToSideA, readDiffLayout, sidesFor, type DiffLayout } from './difflayout'
 import ReviewParts from './ReviewParts.vue'
-import { isSameHead, staleReason, progressKey, remarkDrafts, remarkedParts, remarksPrompt, restoreProgress, setRemark, type PartProgress } from './reviewparts'
+import {
+  isSameHead,
+  staleReason,
+  progressKey,
+  remarkDrafts,
+  remarkedParts,
+  remarksPrompt,
+  restoreProgress,
+  setRemark,
+  historyKey,
+  restoreHistory,
+  addEntry,
+  remarkEntry,
+  replyAfter,
+  clearSent,
+  type PartProgress,
+  type RemarkEntry
+} from './reviewparts'
 
 type ReviewFile = ReviewDoc & { updatedAt: number }
 
@@ -54,8 +71,9 @@ const props = defineProps<{
   pushedMr?: { iid: number; source: string; target: string } | null
   mr?: { iid: number; source: string; target: string } | null
   isOthersMr?: boolean
-  sendToSession?: (text: string) => boolean
-  askReview?: (text: string) => Promise<boolean>
+  sendToSession?: (text: string) => string | null
+  askReview?: (text: string) => Promise<string | null>
+  followSession?: (id: string) => string
 }>()
 const emit = defineEmits<{
   ask: [text: string]
@@ -234,6 +252,7 @@ const pollTimers = new Set<ReturnType<typeof setTimeout>>()
 const partsDoc = ref<ReviewFile | null>(null)
 const partsProgress = ref<PartProgress>({ head: '', updatedAt: 0, reviewed: [], remarks: {} })
 const isSendingRemarks = ref(false)
+const remarkHistory = ref<RemarkEntry[]>([])
 const activePart = ref<number | null>(null)
 const isReviewing = ref(false)
 const why = ref<{ text: string; top: number; left: number } | null>(null)
@@ -1216,6 +1235,7 @@ const readStored = (key: string): string | null => {
 const applyParts = (found: ReviewFile | null): void => {
   partsDoc.value = found
   partsProgress.value = found ? restoreProgress(found, readStored(progressKey(found))) : { head: '', updatedAt: 0, reviewed: [], remarks: {} }
+  remarkHistory.value = found ? restoreHistory(readStored(historyKey(found))) : []
   activePart.value = null
   editor.value?.dispatch({ effects: partSlot.reconfigure(partExtension()) })
 }
@@ -1317,19 +1337,87 @@ const sendRemarks = async (): Promise<void> => {
     }
     return
   }
-  if (!props.sendToSession && !props.canAsk) {
+  if (!props.askReview && !props.sendToSession && !props.canAsk) {
     error.value = 'Open the Claude session in the dashboard first, then send the remarks.'
     return
   }
-  const prompt = remarksPrompt(doc, partsProgress.value)
-  if (props.sendToSession) {
-    if (!props.sendToSession(prompt)) {
+  const progress = partsProgress.value
+  const prompt = remarksPrompt(doc, progress, remarksStamp())
+  isSendingRemarks.value = true
+  try {
+    const sessionId = (await props.askReview?.(prompt)) ?? props.sendToSession?.(prompt) ?? null
+    if (!sessionId && props.sendToSession) {
       error.value = 'Open the main Claude session of this ticket in the dashboard first, then send the remarks.'
       return
     }
-  } else emit('ask', prompt)
-  updateProgress({ ...partsProgress.value, remarks: {} })
+    if (!sessionId) emit('ask', prompt)
+    saveHistory(addEntry(remarkHistory.value, remarkEntry(doc, progress, prompt, sessionId, Date.now())))
+    updateProgress(clearSent(partsProgress.value, progress))
+  } finally {
+    isSendingRemarks.value = false
+  }
 }
+
+const remarksStamp = (): string => {
+  const d = new Date()
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
+const saveHistory = (next: RemarkEntry[]): void => {
+  remarkHistory.value = next
+  const doc = partsDoc.value
+  try {
+    if (doc) localStorage.setItem(historyKey(doc), JSON.stringify(next))
+  } catch {
+    return
+  }
+}
+
+const copyRemarks = (): void => {
+  const doc = partsDoc.value
+  if (doc) window.api.copyText(remarksPrompt(doc, partsProgress.value, remarksStamp()))
+}
+
+const ANSWER_WINDOW = 24 * 3_600_000
+const ANSWER_POLL = 5000
+const refreshAnswers = async (): Promise<void> => {
+  const waiting = remarkHistory.value.filter((e) => e.sessionId && Date.now() - e.sentAt < ANSWER_WINDOW)
+  const ids = [...new Set(waiting.map((e) => e.sessionId as string))]
+  if (!ids.length) return
+  const readMessages = async (id: string): Promise<{ role: 'user' | 'assistant'; text: string }[]> => {
+    const followed = props.followSession?.(id) ?? id
+    const detail = await window.api.getSessionDetail(followed).catch(() => null)
+    if (detail?.messages.length || followed === id) return detail?.messages ?? []
+    return (await window.api.getSessionDetail(id).catch(() => null))?.messages ?? []
+  }
+  const details = await Promise.all(ids.map(readMessages))
+  const messagesOf = new Map(ids.map((id, i) => [id, details[i]]))
+  let isChanged = false
+  const next = remarkHistory.value.map((e) => {
+    if (!waiting.includes(e)) return e
+    const answer = replyAfter(messagesOf.get(e.sessionId as string) ?? [], e.firstLine)
+    if (!answer || answer === e.answer) return e
+    isChanged = true
+    return { ...e, answer }
+  })
+  if (isChanged) saveHistory(next)
+}
+let answerTimer: ReturnType<typeof setInterval> | null = null
+const stopAnswerPoll = (): void => {
+  if (answerTimer) clearInterval(answerTimer)
+  answerTimer = null
+}
+watch(
+  () => view.value === 'parts',
+  (isParts) => {
+    stopAnswerPoll()
+    if (!isParts) return
+    void refreshAnswers()
+    answerTimer = setInterval(() => void refreshAnswers(), ANSWER_POLL)
+  },
+  { immediate: true }
+)
 
 const rerunReviewParts = (): void => {
   const unsent = partsDoc.value ? remarkedParts(partsDoc.value, partsProgress.value).length : 0
@@ -1494,6 +1582,7 @@ watch(
 onActivated(refreshAll)
 onBeforeUnmount(() => {
   pollTimers.forEach(clearTimeout)
+  stopAnswerPoll()
   destroyEditors()
 })
 </script>
@@ -1562,9 +1651,11 @@ onBeforeUnmount(() => {
         :is-mr-of-other="isMrOfOther"
         :current="activePart"
         :is-sending="isSendingRemarks"
+        :history="remarkHistory"
         @select="selectPart"
         @update="updateProgress"
         @send="sendRemarks"
+        @copy="copyRemarks"
         @rerun="rerunReviewParts"
       />
       <template v-else-if="view === 'changes'">

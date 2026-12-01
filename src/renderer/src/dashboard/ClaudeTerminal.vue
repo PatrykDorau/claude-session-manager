@@ -152,7 +152,7 @@ const takeOverInteractive = async (): Promise<void> => {
   const isDone = await runAttached((cols, rows) => window.api.takeOverInteractive(props.sessionId, cols, rows))
   if (!isDone && error.value === 'cancelled') {
     error.value = null
-    setMode('vscode')
+    setMode('external')
   }
 }
 
@@ -245,7 +245,7 @@ onBeforeUnmount(() => {
       <div class="card">
         <div class="prompt">
           <span class="dollar">$</span>
-          {{ mode === 'resume' ? 'claude --resume' : 'claude attach' }} <span class="dim">{{ sessionId.slice(0, 8) }}</span>
+          {{ mode === 'resume' ? 'claude --resume' : 'claude attach' }} <span class="dim">{{ (mode === 'resume' ? sessionId : (detail?.agentId ?? sessionId)).slice(0, 8) }}</span>
         </div>
         <p v-if="mode === 'resume' && sleepLabel" class="dim">{{ sleepLabel }}</p>
         <p v-if="mode === 'resume'">This session is closed. Open it here to continue the conversation in this terminal.</p>
@@ -254,14 +254,14 @@ onBeforeUnmount(() => {
           "Open in VS Code" moves it back.
         </p>
         <p v-else>
-          This session runs as an interactive Claude terminal ({{ projectName }}), usually in VS Code. If you closed VS Code
-          or do not use that terminal any more, take the session over: it continues here with the whole conversation.
+          This session runs in another terminal ({{ projectName }}). Take over moves it here: it continues in this terminal
+          with the whole conversation.
         </p>
         <div class="acts">
           <button v-if="mode === 'resume'" class="db" @click="resumeHere">Open session here</button>
           <button v-if="mode === 'elsewhere'" class="db" @click="takeOver">Open session here</button>
-          <button v-if="mode === 'vscode'" class="db" :disabled="isBusy" @click="takeOverInteractive">Take over here</button>
-          <button v-if="mode !== 'resume'" class="db ghost" @click="emit('focusVscode')">Focus in VS Code</button>
+          <button v-if="mode === 'external'" class="db" :disabled="isBusy" @click="takeOverInteractive">Take over here</button>
+          <button v-if="mode === 'elsewhere'" class="db ghost" @click="emit('focusVscode')">Focus in VS Code</button>
         </div>
         <p v-if="lastReply" class="last"><span class="dim">Last reply</span>{{ lastReply }}</p>
       </div>

@@ -25,7 +25,8 @@ const collapse = (links: Map<string, string>): Map<string, string> => {
 export const findContinuations = (
   procs: { pid: number; commandLine: string; startedAt: number }[],
   files: { pid: number; procStart: number; sessionId: string }[],
-  prev: Continuations
+  prev: Continuations,
+  copies: Map<string, string> = new Map()
 ): Continuations => {
   if (!procs.length) return prev
   const links = new Map(prev.links)
@@ -44,6 +45,7 @@ export const findContinuations = (
         backed.add(old)
       }
   }
+  for (const [origin, copy] of copies) if (links.has(origin)) links.set(origin, copy)
   const collapsed = collapse(links)
   const active = new Map([...collapsed].filter(([from]) => backed.has(from)))
   return { links: collapsed, seen, active }

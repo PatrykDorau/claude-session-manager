@@ -24,6 +24,14 @@ describe('sessionRole and roleLabel', () => {
     expect(roleLabel('review', review, KEY)).toBe('Review')
   })
 
+  it('marks a session named ...-cr as the CR tab, even when it is the MR session id', () => {
+    const cr = s('a', 'SOFRMPT-1-cr')
+    expect(sessionRole(cr, KEY, null)).toBe('cr')
+    expect(sessionRole(cr, KEY, 'a')).toBe('cr')
+    expect(roleLabel('cr', cr, KEY)).toBe('CR')
+    expect(sessionRole(s('b', 'SOFRMPT-1 review'), KEY, 'b')).toBe('mr')
+  })
+
   it('keeps a session whose name only contains review as main', () => {
     expect(sessionRole(s('d', 'SOFRMPT-1 reviewer fix'), KEY, null)).toBe('main')
   })

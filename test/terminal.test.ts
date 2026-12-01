@@ -23,8 +23,8 @@ describe('terminalMode', () => {
   it('does not attach twice when the session is attached elsewhere', () => {
     expect(terminalMode({ isBackground: true, isLive: true, isAttachedElsewhere: true })).toBe('elsewhere')
   })
-  it('leaves a live interactive session to VS Code', () => {
-    expect(terminalMode({ isBackground: false, isLive: true, isAttachedElsewhere: false })).toBe('vscode')
+  it('leaves a live interactive session to another terminal', () => {
+    expect(terminalMode({ isBackground: false, isLive: true, isAttachedElsewhere: false })).toBe('external')
   })
   it('offers to resume a closed session', () => {
     expect(terminalMode({ isBackground: false, isLive: false, isAttachedElsewhere: false })).toBe('resume')

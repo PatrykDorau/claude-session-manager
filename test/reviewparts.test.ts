@@ -8,7 +8,16 @@ import {
   remarksPrompt,
   remarkDrafts,
   restoreProgress,
-  type PartProgress
+  remarkEntry,
+  historyKey,
+  restoreHistory,
+  addEntry,
+  replyAfter,
+  partAnswer,
+  entriesFor,
+  clearSent,
+  type PartProgress,
+  type RemarkEntry
 } from '../src/renderer/src/dashboard/reviewparts'
 import type { ReviewDoc } from '../src/renderer/src/types'
 
@@ -90,11 +99,107 @@ describe('staleReason', () => {
   })
 })
 
+const INSTRUCTION = 'Answer each remark in its own section that starts with "Part N:", using the part numbers above.'
+
 describe('remarksPrompt', () => {
-  it('lists each remark with its part, title and lines', () => {
-    expect(remarksPrompt(doc, setRemark(empty, 1, 'Split this component'))).toBe(
-      'Review remarks to address:\nPart 2 "View" (src/View.vue:5-9): Split this component'
+  it('lists each remark with its part, title and lines, stamped and asking for sections', () => {
+    expect(remarksPrompt(doc, setRemark(empty, 1, 'Split this component'), '2026-11-30 12:00')).toBe(
+      `Review remarks to address (2026-11-30 12:00):\nPart 2 "View" (src/View.vue:5-9): Split this component\n${INSTRUCTION}`
     )
+  })
+})
+
+describe('remarkEntry', () => {
+  it('records each remarked part with its number, title and trimmed text', () => {
+    const p = setRemark(setRemark(empty, 0, ' Rename '), 1, 'Split')
+    const prompt = remarksPrompt(doc, p, 'S')
+    expect(remarkEntry(doc, p, prompt, 'abc', 7)).toEqual({
+      sentAt: 7,
+      sessionId: 'abc',
+      firstLine: 'Review remarks to address (S):',
+      parts: [
+        { number: 1, title: 'Store', text: 'Rename' },
+        { number: 2, title: 'View', text: 'Split' }
+      ],
+      answer: null
+    })
+  })
+})
+
+const entry = (sentAt: number, title = 'Store'): RemarkEntry => ({ sentAt, sessionId: null, firstLine: `L${sentAt}`, parts: [{ number: 1, title, text: 't' }], answer: null })
+
+describe('historyKey', () => {
+  it('keys history by ticket and branch, apart from progress', () => {
+    expect(historyKey(doc)).toBe('dash.parts.history.SOFKRS-1.feat/SOFKRS-1-x')
+  })
+})
+
+describe('restoreHistory', () => {
+  it('is empty for nothing, garbage or a non-array', () => {
+    expect(restoreHistory(null)).toEqual([])
+    expect(restoreHistory('x')).toEqual([])
+    expect(restoreHistory('{}')).toEqual([])
+  })
+  it('keeps a stored list', () => {
+    expect(restoreHistory(JSON.stringify([entry(1)]))).toEqual([entry(1)])
+  })
+})
+
+describe('addEntry', () => {
+  it('puts the new entry first and keeps at most 50', () => {
+    const many = Array.from({ length: 50 }, (_, i) => entry(i))
+    const next = addEntry(many, entry(99))
+    expect(next).toHaveLength(50)
+    expect(next[0]).toEqual(entry(99))
+    expect(next[49]).toEqual(entry(48))
+  })
+})
+
+describe('replyAfter', () => {
+  const messages: { role: 'user' | 'assistant'; text: string }[] = [
+    { role: 'user', text: 'Review remarks to address (A):\nPart 1' },
+    { role: 'assistant', text: 'a1' },
+    { role: 'assistant', text: 'a2' },
+    { role: 'user', text: 'Review remarks to address (B):\nPart 1' },
+    { role: 'assistant', text: 'b1' }
+  ]
+  it('joins the assistant texts after its own prompt up to the next user message', () => {
+    expect(replyAfter(messages, 'Review remarks to address (A):')).toBe('a1\n\na2')
+    expect(replyAfter(messages, 'Review remarks to address (B):')).toBe('b1')
+  })
+  it('is null when the prompt is missing or nothing answered it yet', () => {
+    expect(replyAfter(messages, 'Review remarks to address (C):')).toBeNull()
+    expect(replyAfter(messages.slice(0, 1), 'Review remarks to address (A):')).toBeNull()
+  })
+})
+
+describe('partAnswer', () => {
+  const answer = 'Part 1: ok\nmore\n**Part 2:** fixed\n## Part 3\nnope'
+  it('cuts the section of the part, also with markdown headers', () => {
+    expect(partAnswer(answer, 2)).toBe('**Part 2:** fixed')
+    expect(partAnswer(answer, 1)).toBe('Part 1: ok\nmore')
+  })
+  it('falls back to the whole answer when the part has no section', () => {
+    expect(partAnswer(` ${answer} `, 4)).toBe(answer)
+  })
+  it('does not take Part 10 for Part 1', () => {
+    expect(partAnswer('Part 10: x\nPart 1: y', 1)).toBe('Part 1: y')
+  })
+})
+
+describe('entriesFor', () => {
+  it('returns entries with a part of exactly this title, with that part', () => {
+    const history = [entry(2, 'View'), entry(1, 'Store')]
+    expect(entriesFor(history, 'Store')).toEqual([{ entry: history[1], part: history[1].parts[0] }])
+    expect(entriesFor(history, 'Stor')).toEqual([])
+  })
+})
+
+describe('clearSent', () => {
+  it('drops only the remarks that are still exactly as sent, keeping ones typed or edited during the send', () => {
+    const sent = setRemark(setRemark(empty, 0, 'a'), 1, 'b')
+    const now = setRemark(setRemark(sent, 1, 'b edited'), 2, 'new')
+    expect(clearSent(now, sent).remarks).toEqual({ 1: 'b edited', 2: 'new' })
   })
 })
 
