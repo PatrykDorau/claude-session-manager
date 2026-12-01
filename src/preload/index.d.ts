@@ -21,7 +21,9 @@ import type {
   TaskMeta,
   UsageResult,
   VscodeProfile,
-  WorktreeRow
+  WorktreeRow,
+  WorktreeEntry,
+  WorktreeStatus
 } from '../renderer/src/types'
 import type { DayResult } from '../main/timesheet'
 
@@ -41,9 +43,11 @@ declare global {
       onCloseCandidates: (cb: (list: CloseCandidate[]) => void) => void
       closeSessions: (ids: string[]) => Promise<string[]>
       onWorktrees: (cb: (rows: WorktreeRow[]) => void) => void
-      checkWorktree: (path: string) => Promise<{ branch: string; isDirty: boolean; unpushed: number }>
+      checkWorktree: (path: string) => Promise<{ branch: string; isDirty: boolean; unpushed: number; liveSessions: number }>
       deleteWorktree: (path: string, branch: string) => Promise<{ error: string | null; notice: string | null }>
       openWorktree: (path: string) => void
+      listWorktrees: () => Promise<WorktreeEntry[]>
+      worktreeStatus: (path: string) => Promise<WorktreeStatus>
       onMyTasks: (cb: (result: MyTasks) => void) => void
       getMyTasks: () => MyTasks
       startTask: (
@@ -155,6 +159,7 @@ declare global {
       getTicketReadiness: (key: string, cwd: string | null) => Promise<{ handoffAt: number | null; lastCommitAt: number | null }>
       getPromptHistory: () => Promise<import('../renderer/src/types').PromptEntry[]>
       getTaskFiles: (ticket: string) => Promise<{ name: string; kind: 'video' | 'image' }[] | null>
+      getTaskDocs: (ticket: string) => Promise<{ name: string; text: string }[] | null>
       openTaskFile: (ticket: string, name: string) => void
       setViewingSession: (id: string | null) => void
       onInboxNext: (cb: () => void) => void
@@ -186,7 +191,7 @@ declare global {
       getTimesheetDay: (day: string, isForced?: boolean) => Promise<DayResult>
       getServers: () => DevServer[]
       getServerLog: (key: string) => string
-      getServerProfile: (cwd: string) => ServerProfile
+      getServerProfile: (cwd: string, kind?: ServerProfile['kind']) => ServerProfile
       listFiles: (cwd: string) => Promise<string[]>
       searchCode: (cwd: string, query: string, scope: string, isWord: boolean) => Promise<{ path: string; line: number; text: string }[]>
       listChanges: (cwd: string) => Promise<ChangedFile[]>
@@ -211,14 +216,20 @@ declare global {
       transitionTicket: (key: string, id: string) => Promise<{ error: string | null }>
       onServers: (cb: (list: DevServer[]) => void) => void
       onServerData: (cb: (key: string, chunk: string) => void) => () => void
+      getServerRequests: () => string[]
+      onServerRequests: (cb: (keys: string[]) => void) => void
+      answerServerRequest: (key: string, isStart: boolean) => void
       getMyMrs: () => MyMrs
       onMyMrs: (cb: (mrs: MyMrs) => void) => void
       getMrFiles: (key: string) => Promise<MrFile[] | null>
       getMrStatus: (key: string) => Promise<import('../renderer/src/types').MrStatus>
       getMrRepo: (key: string) => Promise<string | null>
+      getMrBlob: (projectPath: string, ref: string, path: string) => Promise<string | null>
       signInGitlab: () => Promise<boolean>
       getMrExplanations: (key: string) => Promise<Record<string, string>>
       getTicketMr: (ticket: string) => Promise<import('../renderer/src/types').TicketMr | null>
+      checkRelease: (tickets: { key: string; summary: string; status: string }[]) => Promise<import('../renderer/src/types').ReleaseRow[]>
+      runRelease: (keys: string[]) => Promise<import('../renderer/src/types').ReleaseResult[]>
       mrReview: (key: string, action: import('../renderer/src/types').MrReviewAction) => Promise<{ error: string | null; isCancelled: boolean }>
       mrCommentable: (key: string, folder: string | null, isReadOnly: boolean, path: string | null) => Promise<import('../renderer/src/types').MrCommentable>
       refreshLists: () => Promise<boolean>
@@ -247,11 +258,14 @@ declare global {
       postMrComment: (key: string, body: string) => Promise<{ error: string | null; isCancelled: boolean }>
       startReview: (key: string) => Promise<{ error: string | null; sessionId?: string }>
       startAddress: (key: string) => Promise<{ error: string | null; sessionId?: string }>
+      markMrSeen: (key: string) => void
       startJobs: (jobs: import('../main/orchestrator').JobRequest[]) => Promise<{ error: string | null }>
       setJobAutonomy: (id: string, autonomy: import('../main/orchestrator').Autonomy) => Promise<void>
       removeJob: (id: string) => Promise<void>
       adoptSession: (sessionId: string) => Promise<{ error: string | null }>
       setSessionAutonomy: (sessionId: string, choice: import('../main/orchestrator').AutonomyChoice) => Promise<{ error: string | null }>
+      openDispatcher: () => Promise<{ error: string | null; sessionId?: string }>
+      setCoordinatorOn: (isOn: boolean) => Promise<{ error: string | null }>
       getOrchestrator: () => Promise<import('../main/orchestrator').OrchestratorState>
       onOrchestrator: (cb: (state: import('../main/orchestrator').OrchestratorState) => void) => () => void
       setAllProjects: (isAll: boolean) => void

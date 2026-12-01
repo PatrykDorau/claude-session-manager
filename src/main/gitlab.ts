@@ -1,5 +1,6 @@
 import { branchTicket, findTicket } from './ticket'
 import type { MrFile, MrItem, MrReviewState, MrRow } from '../renderer/src/types'
+import { isBotUser } from './mrwatch'
 
 const asText = (v: unknown): string => (typeof v === 'string' ? v : '')
 const asNumber = (v: unknown): number | null => (typeof v === 'number' ? v : null)
@@ -35,6 +36,7 @@ const mrItem = (t: any, projectId: number | null, projectPath: string, projectNa
       openThreads: 0,
       waitingThreads: null,
       othersNotes: null,
+      replyToMeId: null,
       approvals: 0,
       isApprovedByMe: false,
       isDraft,
@@ -95,7 +97,19 @@ export const approvalState = (sha: string, isApprovedByMe: boolean, approvedSha:
   return approvedSha === undefined || approvedSha === sha ? 'approved' : 'new-changes'
 }
 
-const REVIEW_ORDER: Record<MrReviewState, number> = { 'new-changes': 0, 'not-reviewed': 1, reviewed: 2, approved: 3 }
+interface SeenMaps {
+  reviewedMrs: Record<string, string>
+  approvedMrs: Record<string, string>
+}
+
+export const seenShas = (mr: { key: string; sha: string; isApprovedByMe: boolean }, maps: SeenMaps): SeenMaps | null => {
+  const approved = approvalState(mr.sha, mr.isApprovedByMe, maps.approvedMrs[mr.key])
+  if (approved === 'new-changes') return { ...maps, approvedMrs: { ...maps.approvedMrs, [mr.key]: mr.sha } }
+  if (approved || reviewState(mr.sha, maps.reviewedMrs[mr.key]) !== 'new-changes') return null
+  return { ...maps, reviewedMrs: { ...maps.reviewedMrs, [mr.key]: mr.sha } }
+}
+
+const REVIEW_ORDER:Record<MrReviewState, number> = { 'new-changes': 0, 'not-reviewed': 1, reviewed: 2, approved: 3 }
 
 export const sortMrs = (rows: MrRow[]): MrRow[] =>
   [...rows].sort((a, b) => REVIEW_ORDER[a.review] - REVIEW_ORDER[b.review] || b.updatedAt.localeCompare(a.updatedAt))
@@ -137,6 +151,13 @@ const apiFetch = async (base: string, token: string, path: string): Promise<{ js
 
 const apiGet = async (base: string, token: string, path: string): Promise<unknown | null> =>
   (await apiFetch(base, token, path)).json
+
+export const fetchBranchMrs = (base: string, token: string, projectPath: string, branch: string): Promise<unknown | null> =>
+  apiGet(
+    base,
+    token,
+    `/projects/${encodeURIComponent(projectPath)}/merge_requests?source_branch=${encodeURIComponent(branch)}&state=all`
+  )
 
 const fetchReviewMrs = async (
   base: string,
@@ -190,12 +211,40 @@ export const threadCounts = (
   return counts
 }
 
-const withThreadCounts = async (base: string, token: string, items: MrItem[], me: string | null): Promise<MrItem[]> =>
+interface ReplyNote extends ThreadNote {
+  id?: number
+  author?: { name?: string; username?: string }
+}
+
+export const lastReplyToMe = (json: unknown, me: string | null, bots: string[]): number | null => {
+  if (!me || !Array.isArray(json)) return null
+  const isReplyToMe = (n: ReplyNote): boolean =>
+    n.system !== true && typeof n.id === 'number' && n.author?.name !== me && !isBotUser(n.author?.username ?? '', bots)
+  const isMineNote = (n: ReplyNote): boolean => n.system !== true && n.author?.name === me
+  const replyIds = (d: { notes?: unknown }): number[] => {
+    const notes = (Array.isArray(d?.notes) ? d.notes : []) as ReplyNote[]
+    const first = notes.findIndex(isMineNote)
+    return first < 0 ? [] : notes.slice(first + 1).filter(isReplyToMe).map(noteIdOf)
+  }
+  const ids = (json as { notes?: unknown }[]).flatMap(replyIds)
+  return ids.length ? Math.max(...ids) : null
+}
+
+const noteIdOf = (n: ReplyNote): number => n.id as number
+
+const discussionCache = new Map<string, { at: string; json: unknown }>()
+
+const withThreadCounts = async (base: string, token: string, items: MrItem[], me: string | null, bots: string[]): Promise<MrItem[]> =>
   Promise.all(
     items.map(async (item) => {
-      if (!me || item.author !== me) return item
-      const json = await apiGet(base, token, `/projects/${item.projectId}/merge_requests/${item.iid}/discussions?per_page=100`)
-      return json === null ? item : { ...item, ...threadCounts(json, me) }
+      if (!me) return item
+      const at = `${item.updatedAt}|${item.notes}`
+      const cached = discussionCache.get(item.key)
+      const json = cached?.at === at ? cached.json : await apiGet(base, token, `/projects/${item.projectId}/merge_requests/${item.iid}/discussions?per_page=100`)
+      if (json === null) return item
+      discussionCache.set(item.key, { at, json })
+      const replyToMeId = lastReplyToMe(json, me, bots)
+      return item.author === me ? { ...item, ...threadCounts(json, me), replyToMeId } : { ...item, replyToMeId }
     })
   )
 
@@ -221,6 +270,7 @@ export const carryEnrichment = (items: MrItem[], previous: MrItem[]): MrItem[] =
           openThreads: old.openThreads,
           waitingThreads: old.waitingThreads,
           othersNotes: old.othersNotes,
+          replyToMeId: old.replyToMeId,
           isApprovedByMe: old.isApprovedByMe
         }
       : m
@@ -281,8 +331,8 @@ export const fetchMrsToReview = async (
   return { items, detail: null, me: reviews.me }
 }
 
-export const enrichMrs = async (base: string, token: string, items: MrItem[], me: string | null): Promise<MrItem[]> =>
-  withApprovals(base, token, await withThreadCounts(base, token, items, me), me)
+export const enrichMrs = async (base: string, token: string, items: MrItem[], me: string | null, bots: string[] = []): Promise<MrItem[]> =>
+  withApprovals(base, token, await withThreadCounts(base, token, items, me, bots), me)
 
 export const fetchDiffStats = async (base: string, token: string, projectId: number, iid: number): Promise<MrFile[] | null> => {
   const json = await apiGet(base, token, `/projects/${projectId}/merge_requests/${iid}/diffs?per_page=100`)
@@ -294,6 +344,31 @@ export const fetchMrSha = async (base: string, token: string, projectId: number,
 
 export const fetchMrDiscussions = async (base: string, token: string, projectId: number, iid: number): Promise<unknown | null> =>
   apiGet(base, token, `/projects/${projectId}/merge_requests/${iid}/discussions?per_page=100`)
+
+const MAX_BLOB_CHARS = 1_000_000
+const blobCache = new Map<string, string>()
+
+export const blobFilePath = (projectPath: string, filePath: string, ref: string): string =>
+  `/projects/${encodeURIComponent(projectPath)}/repository/files/${encodeURIComponent(filePath)}/raw?ref=${encodeURIComponent(ref)}`
+
+export const fetchBlobText = async (base: string, token: string, projectPath: string, ref: string, filePath: string): Promise<string | null> => {
+  const key = `${projectPath}@${ref}:${filePath}`
+  const cached = blobCache.get(key)
+  if (cached !== undefined) return cached
+  try {
+    const res = await fetch(`${new URL(base).origin}/api/v4${blobFilePath(projectPath, filePath, ref)}`, {
+      headers: { 'PRIVATE-TOKEN': token },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    })
+    if (!res.ok) return null
+    const text = await res.text()
+    if (text.length > MAX_BLOB_CHARS) return null
+    if (/^[0-9a-f]{40}$/i.test(ref)) blobCache.set(key, text)
+    return text
+  } catch {
+    return null
+  }
+}
 
 export const fetchMyUsername = async (base: string, token: string): Promise<string | null> =>
   asText(((await apiGet(base, token, '/user')) as { username?: unknown } | null)?.username) || null

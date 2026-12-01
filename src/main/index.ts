@@ -21,8 +21,8 @@ import chokidar from 'chokidar'
 import icon from '../../resources/icon.png?asset'
 import attentionPng from '../../resources/attention.png?asset'
 import { STAGES, type Session, type TaskMeta, type InboxItem } from '../renderer/src/types'
-import { appendFileSync, rmSync, readdirSync, existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync, createReadStream, openSync, readSync, closeSync, fstatSync, statSync, symlinkSync } from 'node:fs'
-import { parseTail, countTurns, lastMessages, createDetailCache, pendingRawInput } from './transcript'
+import { appendFileSync, rmSync, readdirSync, existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync, createReadStream, openSync, readSync, closeSync, fstatSync, statSync, symlinkSync, type Dirent } from 'node:fs'
+import { parseTail, countTurns, lastMessages, createDetailCache, pendingRawInput, pendingPrompt, promptRawInput } from './transcript'
 import { createPtyHost } from './ptyhost'
 import { staleTerminals } from './terminalsweep'
 import { createOnDemandWriter } from './ondemandwrite'
@@ -34,7 +34,7 @@ import type { LocalHost, BranchChanges, ChangedFile, ExplainFile, ReviewDoc, Ser
 import { runningSessionIds, findCopies, isAgentRunning, agentOwner, resumeTarget } from './copies'
 import { terminalMode, attachArgs, attachStep, resumeBackgroundArgs, pasteInput, STOP_TURN, createOpenGuard, isHandedOff, type TerminalMode } from './terminal'
 import { readdir, readFile } from 'node:fs/promises'
-import { join as joinPath, dirname, basename } from 'node:path'
+import { join as joinPath, dirname, basename, resolve as resolvePath } from 'node:path'
 import { createHash } from 'node:crypto'
 import { spawn, execFile, execFileSync } from 'node:child_process'
 import { homedir } from 'node:os'
@@ -52,6 +52,7 @@ import {
   extractAttachPids,
   runningResumePids,
   listAgents,
+  type AgentInfo,
   gitDirty,
   probeCommand,
   branchMergedOrGone,
@@ -136,14 +137,17 @@ import {
   type SessionFile
 } from './closing'
 import { worktreeRows, parseCount, isLinkedWorktreeGitFile, branchToDelete, nodeModulesAction, removeWorktreeFolder } from './worktrees'
-import { serverAction, userStoppedMessage } from './serverguard'
-import { taskContext, startPrompt, parseBgId, ticketPrefix, repoRoots, startArgs, claudeExeCandidates, attachCommand, repoForProject, reviewArgs, addressArgs, scoreArgs, insightsTestArgs, warmUpTask, mediaFiles } from './tasks'
-import { searchIssues, fetchDescription, postComment, fetchTransitions, doTransition, fetchTicketDetail, fetchPriority, releaseTransition } from './jira'
+import { parseWorktreeList, ticketFromBranch, gitlabProjectPath, mrStateOf, parseJiraStatus, isWorktreeFinished, createLimiter } from './worktreeoverview'
+import type { WorktreeEntry, WorktreeStatus } from '../renderer/src/types'
+import { serverAction, createStartRequests, userStartAnswer, waitingAgentReply } from './serverguard'
+import { taskContext, startPrompt, parseBgId, ticketPrefix, repoRoots, startArgs, claudeExeCandidates, attachCommand, repoForProject, reviewArgs, addressArgs, addressFollowUp, scoreArgs, insightsTestArgs, warmUpTask, mediaFiles } from './tasks'
+import { searchIssues, fetchDescription, postComment, fetchTransitions, doTransition, fetchTicketDetail, fetchPriority, releaseTransition, unassignIssue, fetchStatus } from './jira'
+import { checkRelease, isReleasable, releaseTicket, findTestCases, type ReleaseDeps } from './release'
 import { isSafeRef, worktreeForBranch, parseStatusPaths, safeRelPath, parseStatus, isNoisePath, parseNameStatus, countChanges, parseGrep, searchArgs, parseNumstat, parseRawBlobs, type CodeMatch, type LineCounts } from './ide'
 import { parseExplainDoc, explainArgs, explainName } from './explaindoc'
 import { buildCatalog, readCatalogItem, isInsideDir } from './catalog'
 import { parseReviewDoc, reviewArgs as reviewPartsArgs, reviewName } from './reviewdoc'
-import { fetchMrsToReview, enrichMrs, forgetApprovals, fetchDiffStats, fetchMrSha, isInProjects, reviewState, approvalState, carryEnrichment, pruneApproved, sortMrs } from './gitlab'
+import { fetchMrsToReview, enrichMrs, forgetApprovals, fetchDiffStats, fetchMrSha, isInProjects, reviewState, approvalState, carryEnrichment, pruneApproved, sortMrs, seenShas, fetchBranchMrs } from './gitlab'
 import type { JiraTicket, MrFile, MrItem, MyMrs } from '../renderer/src/types'
 import {
   loadState,
@@ -193,7 +197,7 @@ import {
   type MergeOptions
 } from './mractions'
 import { anchorPosition, withDraftTitle, commentableState, reviewConfirm, explanationFiles } from './mrreview'
-import type { MrCommentable, MrLineAnchor, MrLinePosition, MrReviewAction } from '../renderer/src/types'
+import type { MrCommentable, MrLineAnchor, MrLinePosition, MrReviewAction, ReleaseResult, ReleaseRow } from '../renderer/src/types'
 import { clearInheritedSessionMarker } from './env'
 import { nearestEdge, dockBounds, pickDisplay } from './dock'
 import { registerAppBar, unregisterAppBar } from './appbar'
@@ -206,6 +210,10 @@ import {
   isHandoffHeld,
   isHandoffClockReset,
   handoffStopAction,
+  isAutoHandoff,
+  isCoordinatorActive,
+  requestedJob,
+  type LiveTicketSession,
   handAddressToLiveTicket,
   AUTO_HANDOFF_LIMIT,
   nextHandoffTick,
@@ -230,10 +238,35 @@ import {
   type JobRequest,
   type SessionView
 } from './orchestrator'
+import {
+  appendEvents,
+  dispatcherArgs,
+  dispatcherStartError,
+  eventsSince,
+  findDispatcherSession,
+  findSessionRef,
+  pendingOptions,
+  isDispatcherLive,
+  jobLogEvents,
+  type NewEvent,
+  jobRow,
+  answerPrompt,
+  answerSummary,
+  parseAnswer,
+  refusedPrompt,
+  sessionEvents,
+  sessionWaitingEvents,
+  opaquePrompt,
+  startRequestOf,
+  waitingEvent,
+  type DispatchEvent,
+  type SessionEventInput,
+  type WaitingSession
+} from './dispatcher'
 import { decideWaiting, allowedKeys, judgePrompt, judgeArgs, parseVerdict, JUDGE_TIMEOUT_MS, type Verdict } from './judge'
 import { isForbiddenRequest } from './guard'
 import { parseBots, newHumanNotes, watchAction, watchStep, newCommentsPrompt, parseMrKey, ownMrsToWatch } from './mrwatch'
-import { fetchMyUsername, fetchMrState, fetchMrDiscussions } from './gitlab'
+import { fetchMyUsername, fetchMrState, fetchMrDiscussions, fetchBlobText } from './gitlab'
 import { handoffPrompt } from '../renderer/src/dashboard/context'
 
 let mainWindow: BrowserWindow
@@ -346,6 +379,7 @@ let bgAgents = new Map<string, { status: string; name: string | null; attachId: 
 let runningIds = new Set<string>()
 let copies = new Map<string, string>()
 const agentIdOf = (id: string): string => bgAgents.get(id)?.attachId ?? id
+let agentNames = new Map<string, string>()
 let clearedIds = new Map<string, string>()
 let isAutoHandoffRunning = false
 let continuations: Continuations = { links: new Map(), seen: new Map(), active: new Map() }
@@ -489,7 +523,7 @@ function decorate(sessions: Session[]): Session[] {
       worktree: !!repo,
       repo: repo ?? null,
       watched: appState.watched.includes(s.id),
-      name: resolveById(appState.names, s.id) ?? bgAgents.get(s.id)?.name ?? s.name ?? null,
+      name: resolveById(appState.names, s.id) ?? bgAgents.get(s.id)?.name ?? agentNames.get(s.id) ?? s.name ?? null,
       dirty: dirtyMap[key] ?? false,
       changes: changeMap[key] ?? 0,
       bg: bgAgents.has(s.id),
@@ -525,12 +559,12 @@ async function refreshAgents(): Promise<void> {
   await refreshRunning()
   const found = await listAgents()
   if (!found) return
-  const list = found
-    .filter((a) => isAgentRunning(a, runningIds))
-    .map((a) => {
-      const attachId = clearedIds.get(a.sessionId) ?? a.sessionId
-      return { ...a, attachId, sessionId: agentOwner(attachId, copies, (x) => !!sessionById(x)) }
-    })
+  const all = found.map((a) => ({ ...a, sessionId: clearedIds.get(a.sessionId) ?? a.sessionId }))
+  const isRunning = (a: AgentInfo): boolean => a.isRunning && isAgentRunning(a, runningIds)
+  const list = all.filter(isRunning).map((a) => ({ ...a, attachId: a.sessionId, sessionId: agentOwner(a.sessionId, copies, (x) => !!sessionById(x)) }))
+  const isNamed = (a: AgentInfo): boolean => !!a.name
+  const toNameEntry = (a: AgentInfo): [string, string] => [a.sessionId, a.name as string]
+  agentNames = new Map(all.filter(isNamed).map(toNameEntry))
   liveAgentIds = new Set(list.map((a) => a.sessionId))
   agentStatus = new Map(list.map((a) => [a.sessionId, a.status]))
   bgAgents = new Map(
@@ -721,9 +755,11 @@ const worktreeContext = async (
   return { root, branch, target: branchToDelete(branch, parentBranch, worktreeName(path)) }
 }
 
+const isSessionLive = (s: Session): boolean => s.isLive
+
 const checkWorktree = async (
   path: string
-): Promise<{ branch: string; isDirty: boolean; unpushed: number }> => {
+): Promise<{ branch: string; isDirty: boolean; unpushed: number; liveSessions: number }> => {
   const ctx = await worktreeContext(path)
   const status = await runGit(path, ['status', '--porcelain'])
   const excluded = ctx?.branch && ctx.branch !== 'HEAD' ? [`--exclude=${ctx.branch}`] : []
@@ -733,7 +769,8 @@ const checkWorktree = async (
   return {
     branch: ctx?.target ?? '',
     isDirty: !status.isOk || status.out.trim().length > 0,
-    unpushed
+    unpushed,
+    liveSessions: sessionsAt(path).filter(isSessionLive).length
   }
 }
 
@@ -782,6 +819,77 @@ const openWorktree = (path: string): void => {
   if (!newest) return
   if (newest.isLive) void focusOrOpen(newest)
   else resumeOrNotify(newest)
+}
+
+const knownRepoRoots = (): string[] => {
+  const roots = new Map<string, string>()
+  const toRootPath = (r: { path: string }): string => r.path
+  for (const p of [...repoRoots(lastSessions).map(toRootPath), ...Object.values(appState.repoByPrefix)])
+    if (!roots.has(normalizePath(p))) roots.set(normalizePath(p), p)
+  return [...roots.values()]
+}
+
+const listWorktrees = async (): Promise<WorktreeEntry[]> => {
+  const listRepoWorktrees = async (root: string): Promise<WorktreeEntry[]> => {
+    const res = await runGit(root, ['worktree', 'list', '--porcelain'])
+    if (!res.isOk) return []
+    const repo = worktreeName(/^worktree (.+)$/m.exec(res.out)?.[1] ?? root)
+    const toEntry = (w: { path: string; branch: string | null }): WorktreeEntry => {
+      const sessions = sessionsAt(w.path)
+      return {
+        path: w.path,
+        repo,
+        name: worktreeName(w.path),
+        branch: w.branch,
+        sessionCount: sessions.length,
+        isLive: sessions.some(isSessionLive)
+      }
+    }
+    return parseWorktreeList(res.out).map(toEntry)
+  }
+  const lists = await Promise.all(knownRepoRoots().map(listRepoWorktrees))
+  const seen = new Set<string>()
+  const isFirstSeen = (w: WorktreeEntry): boolean => {
+    const key = normalizePath(w.path)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  }
+  const byRepoAndName = (a: WorktreeEntry, b: WorktreeEntry): number => a.repo.localeCompare(b.repo) || a.name.localeCompare(b.name)
+  return lists.flat().filter(isFirstSeen).sort(byRepoAndName)
+}
+
+const statusLimit = createLimiter(3)
+
+const isNonBlankLine = (line: string): boolean => !!line.trim()
+
+const readWorktreeStatus = async (path: string): Promise<WorktreeStatus> => {
+  const ctx = await worktreeContext(path)
+  const branch = ctx?.branch && ctx.branch !== 'HEAD' ? ctx.branch : null
+  const [status, revs, remote] = await Promise.all([
+    runGit(path, ['status', '--porcelain']),
+    runGit(path, ['rev-list', '--count', 'HEAD', '--not', '--remotes', ...(branch ? [`--exclude=${branch}`] : []), '--branches']),
+    ctx ? runGit(ctx.root, ['remote', 'get-url', 'origin']) : Promise.resolve(null)
+  ])
+  const porcelain = status.isOk ? status.out : null
+  const unpushed = revs.isOk ? parseCount(revs.out) : null
+  const project = remote?.isOk ? gitlabProjectPath(remote.out) : null
+  const ticket = ticketFromBranch(branch)
+  const gitlabToken = appState.settings.gitlabToken.trim()
+  const jiraToken = appState.settings.jiraToken.trim()
+  const [mrs, issue] = await Promise.all([
+    project && branch && gitlabToken ? fetchBranchMrs(appState.settings.gitlabBase, gitlabToken, project, branch) : null,
+    ticket && jiraToken ? fetchStatus(appState.settings.jiraBase, jiraToken, ticket) : null
+  ])
+  const mrState = mrStateOf(mrs)
+  const jira = parseJiraStatus(issue)
+  return {
+    uncommitted: porcelain === null ? null : porcelain.split(/\r?\n/).filter(isNonBlankLine).length,
+    unpushed,
+    mrState,
+    jiraStatus: jira?.name ?? null,
+    isFinished: isWorktreeFinished({ mrState, unpushed, porcelain, jiraCategory: jira?.category ?? null })
+  }
 }
 
 function trackRestore(sessions: Session[], isAnyWindowOpen: boolean): void {
@@ -961,6 +1069,20 @@ const myMrs = (): MyMrs => ({
 
 const pushMyMrs = (): void => sendAll('my-mrs', myMrs())
 
+const isMrKey =
+  (key: string) =>
+  (m: MrItem): boolean =>
+    m.key === key
+
+const markMrSeen = (key: string): void => {
+  const mr = mrItems.find(isMrKey(key))
+  const seen = mr ? seenShas(mr, { reviewedMrs: appState.reviewedMrs, approvedMrs: appState.approvedMrs }) : null
+  if (!seen) return
+  appState = { ...appState, ...seen }
+  saveState(statePath, appState)
+  pushMyMrs()
+}
+
 const refreshMyMrs = async (): Promise<void> => {
   const token = appState.settings.gitlabToken.trim()
   if (!token) {
@@ -976,7 +1098,7 @@ const refreshMyMrs = async (): Promise<void> => {
       isMrsLoaded = true
       pushMyMrs()
       const wanted = mrItems.filter((m) => isInProjects(m.projectPath, appState.settings.mrProjects))
-      const enrichedList = await enrichMrs(appState.settings.gitlabBase, token, wanted, gitlabMe)
+      const enrichedList = await enrichMrs(appState.settings.gitlabBase, token, wanted, gitlabMe, parseBots(appState.settings.orchestratorBots))
       const enriched = new Map(enrichedList.map((m) => [m.key, m]))
       mrItems = mrItems.map((m) => enriched.get(m.key) ?? m)
       const approvedMrs = pruneApproved(appState.approvedMrs, enrichedList)
@@ -1196,7 +1318,7 @@ const startTask = async (
       void warmUpTask({
         waitFolder: () => waitForCheckout(worktree),
         link,
-        startServer: async () => (await bridgeRoutes['/server']({ ticket: key, cwd: worktree })) as { url?: string; error?: string },
+        startServer: async () => (await serverRoute({ ticket: key, cwd: worktree }, true)) as { url?: string; error?: string },
         waitServer: (url) => waitForPortOpen(url, 180000),
         openChrome: (url) => bridgeRoutes['/chrome']({ ticket: key, cwd: worktree, url }),
         log: (message) => console.error(`[warm-up] ${key}: ${message}`)
@@ -1413,21 +1535,55 @@ const inboxItem = async (id: string): Promise<InboxItem | null> => {
 
 const NOT_PENDING = { error: 'This request is no longer pending' }
 
+const answeredToolUses = new Set<string>()
+
 const isStillPending = (id: string, toolUseId: string): boolean =>
   isAnswerCurrent({ status: sessionById(id)?.status ?? 'closed', toolUseId: sessionTail(id)?.pendingTool?.toolUseId ?? null }, toolUseId)
 
-const answerInbox = async (id: string, toolUseId: string, key: string): Promise<{ error: string | null }> => {
-  if (!isStillPending(id, toolUseId)) return NOT_PENDING
+const sessionPromptToolUseId = (id: string): string | null => {
+  const f = transcriptFile(id)
+  try {
+    return f ? pendingPrompt(readTailLines(f))?.toolUseId ?? null : null
+  } catch {
+    return null
+  }
+}
+
+const isPromptStillPending = (id: string, toolUseId: string): boolean =>
+  isAnswerCurrent({ status: sessionById(id)?.status ?? 'closed', toolUseId: sessionPromptToolUseId(id) }, toolUseId)
+
+const KEY_GAP_MS = 400
+
+const waitKeyGap = (): Promise<void> => {
+  const startTimer = (resolve: () => void): void => {
+    setTimeout(resolve, KEY_GAP_MS)
+  }
+  return new Promise<void>(startTimer)
+}
+
+const answerInboxKeys = async (
+  id: string,
+  toolUseId: string,
+  keystrokes: string[],
+  isPending: (id: string, toolUseId: string) => boolean = isStillPending
+): Promise<{ error: string | null }> => {
+  if (!isPending(id, toolUseId)) return NOT_PENDING
   if ((await modeOf(id)) !== 'attach') return { error: 'This session runs outside Cockpit' }
   if (!ptyHost.isOpen(id)) {
     const opened = await openFromMain(id)
     if (opened.error) return opened
   }
   if (!(await waitForQuietOutput(id, true))) return { error: 'Claude is busy in the terminal, so nothing was sent' }
-  if (!isStillPending(id, toolUseId)) return NOT_PENDING
-  ptyHost.write(id, key)
+  if (!isPending(id, toolUseId) || answeredToolUses.has(toolUseId)) return NOT_PENDING
+  answeredToolUses.add(toolUseId)
+  for (const [i, keystroke] of keystrokes.entries()) {
+    if (i > 0) await waitKeyGap()
+    ptyHost.write(id, keystroke)
+  }
   return { error: null }
 }
+
+const answerInbox = (id: string, toolUseId: string, key: string): Promise<{ error: string | null }> => answerInboxKeys(id, toolUseId, [key])
 
 const dismissInbox = (id: string): void => {
   try {
@@ -1499,7 +1655,11 @@ const listDir = (dir: string): string[] => {
   }
 }
 
-const serverProfile = (cwd: string): ServerProfile => {
+const SERVER_KINDS: ServerProfile['kind'][] = ['stv', 'web', 'custom']
+const asServerKind = (value: unknown): ServerProfile['kind'] | null =>
+  SERVER_KINDS.find((k) => k === value) ?? null
+
+const serverProfile = (cwd: string, wantedKind: ServerProfile['kind'] | null = null): ServerProfile => {
   const repo = repoNameOf(cwd)
   const saved = parseChoice(appState.serverCommands[`${repo}#choice`])
   const configDir = joinPath(cwd, 'config')
@@ -1510,7 +1670,8 @@ const serverProfile = (cwd: string): ServerProfile => {
   )
   const stv = stvOptions(stvDirs)
   const web = webOptions(listDir(cwd))
-  const kind: ServerProfile['kind'] = stv.tenants.length ? 'stv' : web.tenants.length ? 'web' : 'custom'
+  const detected: ServerProfile['kind'] = stv.tenants.length ? 'stv' : web.tenants.length ? 'web' : 'custom'
+  const kind = wantedKind ?? asServerKind(appState.serverCommands[`${repo}#kind`]) ?? detected
   const options = kind === 'stv' ? stv : kind === 'web' ? web : { tenants: [], environments: [] }
   return {
     kind,
@@ -1555,6 +1716,21 @@ const prepareWebEnv = (cwd: string, choice: StvChoice): { error: string | null; 
   return { error: null, isHttps: isHttpsIn(merged) }
 }
 
+const prepareRevSync = async (cwd: string): Promise<void> => {
+  if (!existsSync(joinPath(cwd, 'node_modules', 'git-rev-sync'))) return
+  const linked = /^gitdir:\s*(.+)$/m.exec(readText(joinPath(cwd, '.git')) ?? '')?.[1]?.trim()
+  const gitDir = linked ? resolvePath(cwd, linked) : null
+  const branch = gitDir ? /^ref: refs\/heads\/(.+)$/m.exec(readText(joinPath(gitDir, 'HEAD')) ?? '')?.[1]?.trim() : null
+  if (!gitDir || !branch || existsSync(joinPath(gitDir, 'refs', 'heads', branch))) return
+  const head = await runGit(cwd, ['rev-parse', 'HEAD'])
+  if (!head.isOk) return
+  try {
+    writeFileSync(joinPath(gitDir, 'packed-refs'), `${head.out.trim()} refs/heads/${branch}\n`, 'utf8')
+  } catch {
+    return
+  }
+}
+
 const startServer = async (
   key: string,
   cwd: string,
@@ -1572,6 +1748,7 @@ const startServer = async (
   const chosen = port ?? pickPort(ours, (p) => busy.has(p))
   if (port !== null && (ours.includes(port) || busy.has(port))) return { error: `Port ${port} is already in use` }
   const repo = repoNameOf(cwd)
+  await prepareRevSync(cwd)
   let command = serverCommand(spec.command, chosen)
   let isHttps = false
   let label = 'custom'
@@ -1596,6 +1773,7 @@ const startServer = async (
     ...appState,
     serverCommands: {
       ...appState.serverCommands,
+      [`${repo}#kind`]: spec.kind,
       ...(spec.kind === 'custom' ? { [repo]: spec.command } : { [`${repo}#choice`]: JSON.stringify(spec.choice) })
     }
   }
@@ -2175,7 +2353,7 @@ const flowState = (keys: string[]): FlowState => {
   const raw = readText(FLOW_SKILL)
   const agents = flowAgents()
   const names = agents.map((a) => a.name)
-  const skill = raw === null ? { stages: [], sizes: [], risk: [], error: 'SKILL.md not found' } : parseWorkflow(raw, names)
+  const skill = raw === null ? { stages: [], steps: [], sizes: [], risk: [], error: 'SKILL.md not found' } : parseWorkflow(raw, names)
   const updatedAt = raw === null ? 0 : (statSync(FLOW_SKILL, { throwIfNoEntry: false })?.mtimeMs ?? 0)
   const boosters = parseBoosters(readText(FLOW_SETTINGS) ?? '')
   return { skill, raw: raw ?? '', skillPath: FLOW_SKILL, updatedAt, tickets: keys.map(flowTicket), agents, boosters }
@@ -2221,6 +2399,18 @@ const startAddress = async (key: string, isOrchestrated = false): Promise<{ erro
   let isStarted = false
   try {
     const ticket = mr.ticket ?? `MR-${mr.iid}`
+    const isAddressSession = (s: Session): boolean => s.name === `${ticket}-cr`
+    const byRecent = (a: Session, b: Session): number => b.lastActive - a.lastActive
+    const previous = lastSessions.filter(isAddressSession).sort(byRecent)[0]
+    if (previous) {
+      const sent = await sendPrompt(previous.id, addressFollowUp(mr.iid, mr.url))
+      if (sent.error) return sent
+      isStarted = true
+      appState = { ...appState, mrSessions: { ...appState.mrSessions, [key]: previous.id } }
+      saveState(statePath, appState)
+      pushMyMrs()
+      return { error: null, sessionId: previous.id }
+    }
     const folder = (await branchFolder(repo, mr.sourceBranch)) ?? (await addBranchWorktree(repo, ticket, mr.sourceBranch))
     const mcpConfig = folder ? prepareTaskBrowser(ticket.toUpperCase(), folder) : null
     const handoff = findHandoff(ticket)
@@ -2256,12 +2446,65 @@ const waitMarks = new Map<string, string>()
 const transcriptPaths = new Map<string, string>()
 const busyJobs = new Set<string>()
 const judgedToolUses = new Set<string>()
+const announcedToolUses = new Set<string>()
+const dispatcherWaits = new Map<string, string>()
 const warnedSkips = new Set<string>()
+let dispatchEvents: DispatchEvent[] = []
+let sessionStatuses: Record<string, Session['status']> = {}
+let seenSessionPrompts = new Set<string>()
+const FEED_ID = Date.now()
 let gitlabUsername: string | null = null
 let isWatchingMrs = false
 
+const dispatcherStatus = (): Session['status'] | null =>
+  findDispatcherSession(lastSessions, appState.orchestrator.dispatcherSessionId)?.status ?? null
+
+const dispatcherLive = (): boolean => isCoordinatorActive(appState.orchestrator, dispatcherStatus())
+
+const appendDispatchEvents = (events: NewEvent[]): void => {
+  if (events.length && dispatcherLive()) dispatchEvents = appendEvents(dispatchEvents, events)
+}
+
+let isDispatcherStarting = false
+
+const openDispatcher = async (): Promise<{ error: string | null; sessionId?: string }> => {
+  const known = findDispatcherSession(lastSessions, appState.orchestrator.dispatcherSessionId)
+  if (known && isDispatcherLive(known.status)) return { error: null, sessionId: known.id }
+  if (isDispatcherStarting) return { error: 'dispatcher is already starting' }
+  const exe = resolveClaudeExe()
+  if (!exe) return { error: 'claude.exe not found' }
+  isDispatcherStarting = true
+  try {
+    const out = await spawnBackground(exe, joinPath(homedir(), '.claude'), dispatcherArgs(), true)
+    const shortId = parseBgId(out)
+    if (!shortId) return { error: dispatcherStartError(out) }
+    const id = (await waitForSessionId(shortId, 10000)) ?? shortId
+    appState = { ...appState, orchestrator: { ...appState.orchestrator, dispatcherSessionId: id } }
+    saveState(statePath, appState)
+    sendAll('orchestrator', appState.orchestrator)
+    await refreshAgents()
+    await rescanAndPush()
+    const sessionId = findDispatcherSession(lastSessions, id)?.id ?? id
+    if (!appState.orchestrator.isCoordinatorOn) return { error: (await stopSession(sessionId)).error }
+    return { error: null, sessionId }
+  } finally {
+    isDispatcherStarting = false
+  }
+}
+
+const setCoordinatorOn = async (isOn: boolean): Promise<{ error: string | null }> => {
+  appState = { ...appState, orchestrator: { ...appState.orchestrator, isCoordinatorOn: isOn } }
+  saveState(statePath, appState)
+  sendAll('orchestrator', appState.orchestrator)
+  if (isOn) return { error: (await openDispatcher()).error }
+  const dispatcher = findDispatcherSession(lastSessions, appState.orchestrator.dispatcherSessionId)
+  if (!dispatcher || !isDispatcherLive(dispatcher.status)) return { error: null }
+  return stopSession(dispatcher.id)
+}
+
 const setJobs = (jobs: Job[]): void => {
-  appState = { ...appState, orchestrator: { jobs } }
+  appendDispatchEvents(jobLogEvents(appState.orchestrator.jobs, jobs, Date.now()))
+  appState = { ...appState, orchestrator: { ...appState.orchestrator, jobs } }
   saveState(statePath, appState)
   sendAll('orchestrator', appState.orchestrator)
 }
@@ -2379,7 +2622,19 @@ const handleWaiting = async (id: string, sessionId: string): Promise<void> => {
   const pending = tail.pendingTool
   const rawInput = pendingRawInput(lines)
   const job = findJob(id)
+  const isDispatcherUp = dispatcherLive()
+  if (!isDispatcherUp) dispatcherWaits.delete(id)
   if (!job || (pending && judgedToolUses.has(pending.toolUseId))) return
+  const announced = pendingPrompt(lines) ?? (pending ? opaquePrompt(pending.toolUseId, pending.name) : null)
+  if (announced && isDispatcherUp && !announcedToolUses.has(announced.toolUseId)) {
+    announcedToolUses.add(announced.toolUseId)
+    appendDispatchEvents([waitingEvent(job, announced, Date.now())])
+  }
+  if (pending && job.autonomy === 'autonomous' && isDispatcherUp) {
+    if (dispatcherWaits.get(id) === pending.toolUseId) return
+    dispatcherWaits.set(id, pending.toolUseId)
+    return logJob(id, 'waiting for the dispatcher')
+  }
   const decision = decideWaiting(job.autonomy, pending, rawInput, (await modeOf(sessionId)) === 'attach')
   if (decision === 'escalate' || !pending) {
     if (pending) judgedToolUses.add(pending.toolUseId)
@@ -2471,7 +2726,7 @@ const tickHandoff = (
   const status = view.status
   if (job.handoffPhase === 'none') {
     if (prev !== 'working' || status === 'working') return job
-    const stop = handoffStopAction(job, prev, status, handoffMtime(findHandoff(job.key)), turnStarts.get(job.id) ?? Number.POSITIVE_INFINITY)
+    const stop = handoffStopAction(job, prev, status, handoffMtime(findHandoff(job.key)), turnStarts.get(job.id) ?? Number.POSITIVE_INFINITY, dispatcherLive())
     if (stop === 'none') return job
     if (stop === 'hold') return addLog({ ...job, state: 'handoff' }, 'waiting for Clear + handoff', now)
     if (stop === 'limit')
@@ -2480,7 +2735,7 @@ const tickHandoff = (
     actions.push(sendHandoffStep(job.id, sessionId, pasteInput(handoffPrompt(job.key, new Date())), false))
     return addLog({ ...job, state: 'handoff', handoffPhase: 'handoff', autoHandoffs: job.autoHandoffs + 1 }, 'handoff point: writing handoff.md', now)
   }
-  if (job.autonomy !== 'autonomous') return addLog({ ...job, handoffPhase: 'none', state: nextJobState({ ...job, handoffPhase: 'none' }, view) }, 'handoff left to you', now)
+  if (!isAutoHandoff(job, dispatcherLive())) return addLog({ ...job, handoffPhase: 'none', state: nextJobState({ ...job, handoffPhase: 'none' }, view) }, 'handoff left to you', now)
   if (!phaseSince.has(job.id) || isHandoffClockReset(job.handoffPhase, status)) phaseSince.set(job.id, now)
   const elapsed = now - (phaseSince.get(job.id) ?? now)
   const step = nextHandoffTick(job.handoffPhase, prev ?? status, status, isClearDone(job.id, sessionId), elapsed, HANDOFF_STALL_MS)
@@ -2548,7 +2803,8 @@ const tickJob = (job: Job, links: Map<string, string>, now: number, actions: (()
   jobStatus.set(job.id, status)
   if (status === 'working' && prev !== 'working') turnStarts.set(job.id, now)
   const mark = status === 'waiting' ? transcriptMark(sessionId) : ''
-  if (status === 'waiting' && (prev !== 'waiting' || mark !== waitMarks.get(job.id))) {
+  const isHandedOffToDeadDispatcher = dispatcherWaits.has(job.id) && !dispatcherLive()
+  if (status === 'waiting' && (prev !== 'waiting' || mark !== waitMarks.get(job.id) || isHandedOffToDeadDispatcher)) {
     waitMarks.set(job.id, mark)
     actions.push(runBusy(job.id, () => handleWaiting(job.id, sessionId)))
     return next
@@ -2594,9 +2850,18 @@ const startJobs = (requests: unknown): { error: string | null } => {
   if (!Array.isArray(requests) || !requests.every(isJobRequest)) return { error: 'invalid jobs' }
   const now = Date.now()
   const ids = new Set(appState.orchestrator.jobs.map((j) => j.id))
+  const adoptedSessionIds = new Set<string>()
+  const liveSessionOf = (r: JobRequest): LiveTicketSession | null => {
+    if (r.kind !== 'ticket') return null
+    const isFreeLive = (s: Session): boolean =>
+      s.isLive && s.ticket?.toUpperCase() === r.key.toUpperCase() && !isAdopted(appState.orchestrator.jobs, s.id) && !adoptedSessionIds.has(s.id)
+    const session = lastSessions.find(isFreeLive)
+    if (session) adoptedSessionIds.add(session.id)
+    return session ? { id: session.id, repo: session.repo ?? null } : null
+  }
   const added = requests.flatMap((r) => {
-    const job = newJob(r, now, r.kind === 'watch' && isThreadOpen(r.key))
-    if (ids.has(job.id)) return []
+    if (ids.has(jobId(r.kind, r.key))) return []
+    const job = requestedJob(r, now, r.kind === 'watch' && isThreadOpen(r.key), liveSessionOf(r))
     ids.add(job.id)
     return [job]
   })
@@ -2608,7 +2873,9 @@ const startJobs = (requests: unknown): { error: string | null } => {
   for (const id of requeued.keys()) forgetJob(id)
   const requeue = (j: Job): Job => {
     const request = requeued.get(j.id)
-    return request ? requeueFromRequest(j, request, now) : j
+    if (!request) return j
+    const live = liveSessionOf(request)
+    return live ? requestedJob(request, now, false, live) : requeueFromRequest(j, request, now)
   }
   if (added.length || requeued.size) setJobs([...appState.orchestrator.jobs.map(requeue), ...added])
   pumpQueue()
@@ -2621,7 +2888,7 @@ const setJobAutonomy = (id: string, autonomy: Autonomy): void =>
   updateJob(id, (j) => withAutonomy(j, autonomy, Date.now()))
 
 const forgetJob = (id: string): void => {
-  for (const map of [launchingJobs, jobStatus, turnStarts, phaseSince, clearSentAt, clearMarks, waitMarks]) map.delete(id)
+  for (const map of [launchingJobs, jobStatus, turnStarts, phaseSince, clearSentAt, clearMarks, waitMarks, dispatcherWaits]) map.delete(id)
   warnedSkips.delete(id)
 }
 
@@ -2835,7 +3102,7 @@ const serverStarts = new Map<string, Promise<unknown>>()
 const startServerFor = async (key: string, cwd: string, body: Record<string, unknown>): Promise<unknown> => {
   const folder = await serverFolderFor(key, cwd)
   if (!folder) return { error: `No folder found for ${key}` }
-  const profile = serverProfile(folder)
+  const profile = serverProfile(folder, asServerKind(body.kind))
   const choice = {
     tenant: asString(body.tenant) || profile.choice.tenant,
     environment: asString(body.environment) || profile.choice.environment,
@@ -2846,6 +3113,49 @@ const startServerFor = async (key: string, cwd: string, body: Record<string, unk
   if (result.error) return { error: result.error }
   const started = servers.get(key)
   return { key, url: started?.url, port: started?.port, cwd: folder, label: started?.label, isNew: true }
+}
+
+const pushStartRequests = (keys: string[]): void => sendToDashboard('server-requests', keys)
+const startRequests = createStartRequests(pushStartRequests)
+
+const notifyStartRequest = (key: string): void => {
+  if (!Notification.isSupported()) return
+  const n = new Notification({
+    title: clip(`Agent wants the ${key} dev server`, 120),
+    body: 'You stopped it earlier. Click to open Cockpit and choose Start or Keep stopped.',
+    icon,
+    silent: true
+  })
+  shownNotifications.add(n)
+  n.on('close', () => shownNotifications.delete(n))
+  n.on('click', () => {
+    shownNotifications.delete(n)
+    openDashboard()
+  })
+  n.show()
+}
+
+const askToStart = async (key: string, body: Record<string, unknown>): Promise<unknown> => {
+  if (!startRequests.keys().includes(key)) notifyStartRequest(key)
+  const decision = await startRequests.ask(key)
+  const reply = waitingAgentReply(key, decision, servers.get(key) ?? null)
+  return reply === 'route' ? serverRoute(body, false) : reply
+}
+
+const allowStart = (key: string): void => {
+  clearUserStopped(key)
+  startRequests.answer(key, 'start')
+}
+
+const answerUserStart = <T extends object>(key: string, isUserAction: boolean, result: T): T => {
+  const answer = isUserAction ? userStartAnswer(result) : null
+  if (answer) startRequests.answer(key, answer)
+  return result
+}
+
+const answerStartRequest = (key: string, isStart: boolean): void => {
+  if (isStart) allowStart(key)
+  else startRequests.answer(key, 'keep')
 }
 
 const clearUserStopped = (key: string): void => {
@@ -2869,20 +3179,168 @@ const serverRoute = async (body: Record<string, unknown>, isUserAction: boolean)
     isUserStopped: appState.userStoppedServers.includes(key),
     isUserAction
   })
-  if (action === 'blocked') return { error: userStoppedMessage(key) }
+  if (action === 'blocked') return askToStart(key, body)
   if (isUserAction) clearUserStopped(key)
   if (action === 'restart') stopServer(key)
-  else if (running) return { key, url: running.url, port: running.port, cwd: running.cwd, label: running.label, isNew: false }
+  else if (running) return answerUserStart(key, isUserAction, { key, url: running.url, port: running.port, cwd: running.cwd, label: running.label, isNew: false })
   const started = startServerFor(key, cwd, body)
   serverStarts.set(key, started)
   try {
-    return await started
+    return answerUserStart(key, isUserAction, (await started) as { error?: string | null })
   } finally {
     if (serverStarts.get(key) === started) serverStarts.delete(key)
   }
 }
 
+const jobPendingPrompt = (job: Job) => {
+  const sessionId = job.sessionId ? boundSessionId(job.sessionId, throughCleared(continuations.links)) : null
+  const file = sessionId && sessionById(sessionId)?.status === 'waiting' ? cachedTranscript(sessionId) : null
+  const lines = file ? readTailLines(file) : []
+  const tail = parseTail(lines)
+  return { sessionId, pending: tail.pendingTool, rawInput: promptRawInput(lines), questionOptions: tail.questionOptions, prompt: pendingPrompt(lines) }
+}
+
+const sessionPendingPrompt = (sessionId: string) => {
+  const file = sessionById(sessionId)?.status === 'waiting' ? cachedTranscript(sessionId) : null
+  const lines = file ? readTailLines(file) : []
+  const tail = parseTail(lines)
+  return { pending: tail.pendingTool, rawInput: promptRawInput(lines), questionOptions: tail.questionOptions, prompt: pendingPrompt(lines) }
+}
+
+const LAST_REPLY_CHARS = 600
+const isAssistantMessage = (m: { role: string }): boolean => m.role === 'assistant'
+const lastReplyOf = (id: string): string => {
+  const text = [...sessionDetail(id).messages].reverse().find(isAssistantMessage)?.text.trim() ?? ''
+  return text.length > LAST_REPLY_CHARS ? `${text.slice(0, LAST_REPLY_CHARS - 1)}…` : text
+}
+
+const dispatchableSessions = (): (SessionEventInput & { jobId: string | null })[] => {
+  const dispatcherId = findDispatcherSession(lastSessions, appState.orchestrator.dispatcherSessionId)?.id
+  const isDispatchable = (s: Session): boolean => s.isLive && s.id !== dispatcherId
+  const jobIdOf = (s: Session): string | null => {
+    const isSessionJob = (job: Job): boolean => !!job.sessionId && s.id.startsWith(job.sessionId)
+    return appState.orchestrator.jobs.find(isSessionJob)?.id ?? null
+  }
+  const toDispatchable = (s: Session): SessionEventInput & { jobId: string | null } => ({ ...toSessionEventInput(s), jobId: jobIdOf(s) })
+  return lastSessions.filter(isDispatchable).map(toDispatchable)
+}
+
+const sessionBridgeRow = (s: SessionEventInput & { jobId: string | null }): unknown => {
+  const { pending, questionOptions, prompt } = sessionPendingPrompt(s.id)
+  return {
+    id: s.id.slice(0, 8),
+    label: s.label,
+    title: s.title,
+    status: s.status,
+    jobId: s.jobId,
+    pending: pending ? { toolUseId: pending.toolUseId, tool: pending.name, text: pending.input, options: pendingOptions(pending, questionOptions) } : null,
+    prompt,
+    lastReply: lastReplyOf(s.id)
+  }
+}
+
+const answerSession = async (body: Record<string, unknown>): Promise<unknown> => {
+  const target = findSessionRef(dispatchableSessions(), asString(body.session))
+  if (!target) return { error: 'unknown or ambiguous session' }
+  const { prompt, rawInput } = sessionPendingPrompt(target.id)
+  const toolUseId = asString(body.toolUseId)
+  const writeKeys = (keystrokes: string[]): Promise<{ error: string | null }> => answerInboxKeys(target.id, toolUseId, keystrokes, isPromptStillPending)
+  const answered = await answerPrompt({ prompt, rawInput, writeKeys }, toolUseId, parseAnswer(body))
+  return { error: answered.error }
+}
+
+const promptSession = async (body: Record<string, unknown>): Promise<unknown> => {
+  const target = findSessionRef(dispatchableSessions(), asString(body.session))
+  if (!target) return { error: 'unknown or ambiguous session' }
+  const text = asString(body.text)
+  if (!text) return { error: 'empty prompt' }
+  const reason = refusedPrompt(text, sessionById(target.id)?.status ?? null)
+  if (reason) return { error: reason }
+  const isStillIdle = (): boolean => sessionById(target.id)?.status === 'idle' && !sessionTail(target.id)?.pendingTool
+  return sendPrompt(target.id, text, isStillIdle)
+}
+
+const dispatcherRefusal = (job: Job, reason: string): { error: string } => {
+  logJob(job.id, `dispatcher refused: ${reason}`)
+  return { error: reason }
+}
+
 const bridgeRoutes = {
+  '/jobs': async (): Promise<unknown> => ({
+    jobs: appState.orchestrator.jobs.map((job) => {
+      const { pending, questionOptions, prompt } = jobPendingPrompt(job)
+      return jobRow(job, pending, questionOptions, prompt)
+    })
+  }),
+  '/events': async (body: Record<string, unknown>): Promise<unknown> => ({
+    ...eventsSince(dispatchEvents, typeof body.since === 'number' ? body.since : 0),
+    feedId: FEED_ID
+  }),
+  '/sessions': async (): Promise<unknown> => ({ sessions: dispatchableSessions().map(sessionBridgeRow) }),
+  '/answer': async (body: Record<string, unknown>): Promise<unknown> => {
+    if (asString(body.session)) return answerSession(body)
+    const job = findJob(asString(body.job))
+    if (!job) return { error: 'unknown job' }
+    const { sessionId, prompt, rawInput } = jobPendingPrompt(job)
+    if (!sessionId) return { error: 'job has no session' }
+    const toolUseId = asString(body.toolUseId)
+    const answer = parseAnswer(body)
+    const writeKeys = (keystrokes: string[]): Promise<{ error: string | null }> => answerInboxKeys(sessionId, toolUseId, keystrokes, isPromptStillPending)
+    const answered = await answerPrompt({ prompt, rawInput, writeKeys }, toolUseId, answer)
+    if (answered.isRefusal && answered.error) return dispatcherRefusal(job, answered.error)
+    if (answered.error) return { error: answered.error }
+    logJob(job.id, `dispatcher: ${answerSummary(answer)}`)
+    return { error: null }
+  },
+  '/prompt': async (body: Record<string, unknown>): Promise<unknown> => {
+    if (asString(body.session)) return promptSession(body)
+    const job = findJob(asString(body.job))
+    if (!job) return { error: 'unknown job' }
+    const text = asString(body.text)
+    if (!text) return { error: 'empty prompt' }
+    const { sessionId } = jobPendingPrompt(job)
+    if (!sessionId) return { error: 'job has no session' }
+    const reason = refusedPrompt(text, sessionById(sessionId)?.status ?? null)
+    if (reason) return dispatcherRefusal(job, reason)
+    const isStillIdle = (): boolean => sessionById(sessionId)?.status === 'idle' && !sessionTail(sessionId)?.pendingTool
+    const sent = await sendPrompt(sessionId, text, isStillIdle)
+    if (sent.error) return sent
+    logJob(job.id, 'dispatcher prompt sent')
+    return { error: null }
+  },
+  '/start': async (body: Record<string, unknown>): Promise<unknown> => {
+    const asked = asString(body.ticket).toUpperCase()
+    const isAsked = (t: JiraTicket): boolean => t.key === asked
+    const titleEntry = (t: JiraTicket): [string, string] => [t.key, t.summary ?? '']
+    const isKnown = !asked || !!appState.jira[asked] || myTasks.tickets.some(isAsked)
+    if (!isKnown) await fetchTickets([asked])
+    const request = startRequestOf(
+      { ticket: asString(body.ticket), review: asString(body.review), watch: asString(body.watch), autonomy: asString(body.autonomy) },
+      {
+        jiraTitles: {
+          ...Object.fromEntries(myTasks.tickets.map(titleEntry)),
+          ...Object.fromEntries(Object.entries(appState.jira).map(([k, v]) => [k, v.summary ?? '']))
+        },
+        mrs: mrItems,
+        repoFor: (key) => appState.repoByPrefix[ticketPrefix(key)] ?? repoRoots(lastSessions)[0]?.path ?? null
+      }
+    )
+    return request ? startJobs([request]) : { error: 'unknown ticket or MR' }
+  },
+  '/autonomy': async (body: Record<string, unknown>): Promise<unknown> => {
+    const job = findJob(asString(body.job))
+    if (!job) return { error: 'unknown job' }
+    const level = asString(body.level)
+    if (!['manual', 'autonomous', 'routine'].includes(level)) return { error: 'invalid level' }
+    setJobAutonomy(job.id, level as Autonomy)
+    return { error: null }
+  },
+  '/remove': async (body: Record<string, unknown>): Promise<unknown> => {
+    const job = findJob(asString(body.job))
+    if (!job) return { error: 'unknown job' }
+    removeJob(job.id)
+    return { error: null }
+  },
   '/server': async (body: Record<string, unknown>): Promise<unknown> => serverRoute(body, false),
   '/chrome': async (body: Record<string, unknown>): Promise<unknown> => {
     const key = asString(body.ticket).toUpperCase() || ticketFromPath(asString(body.cwd)) || null
@@ -3122,18 +3580,20 @@ const openOnDemand = async (id: string): Promise<boolean> => {
 
 const terminalWriter = createOnDemandWriter({ isOpen: ptyHost.isOpen, open: openOnDemand, write: ptyHost.write })
 
-const sendKeys = async (id: string, data: string): Promise<{ error: string | null }> => {
+const sendKeys = async (id: string, data: string, isStillSafe?: () => boolean): Promise<{ error: string | null }> => {
   await terminalWriter.whenFlushed(id)
   if (!ptyHost.isOpen(id)) {
     const opened = await openFromMain(id)
     if (opened.error) return opened
   }
   if (!(await waitForQuietOutput(id))) return { error: 'the session did not answer' }
+  if (isStillSafe && !isStillSafe()) return { error: 'the session is no longer idle, so nothing was sent' }
   ptyHost.write(id, data)
   return { error: null }
 }
 
-const sendPrompt = (id: string, text: string): Promise<{ error: string | null }> => sendKeys(id, pasteInput(text))
+const sendPrompt = (id: string, text: string, isStillSafe?: () => boolean): Promise<{ error: string | null }> =>
+  sendKeys(id, pasteInput(text), isStillSafe)
 
 const takeOver = async (id: string, cols: number, rows: number): Promise<{ error: string | null }> => {
   handedToVscode.delete(id)
@@ -3247,7 +3707,9 @@ const sleepTick = async (): Promise<void> => {
   isSleepTickRunning = true
   try {
     const afterHours = appState.settings.sleepAfterHours
-    const due = sessionsToSleep(lastSessions.map(toSleepCandidate), Date.now(), afterHours)
+    const dispatcherId = findDispatcherSession(lastSessions, appState.orchestrator.dispatcherSessionId)?.id
+    const isNotDispatcher = (id: string): boolean => id !== dispatcherId
+    const due = sessionsToSleep(lastSessions.map(toSleepCandidate), Date.now(), afterHours).filter(isNotDispatcher)
     for (const id of due) {
       if (closingIds.has(id)) continue
       try {
@@ -3353,6 +3815,38 @@ function notifyContext(s: Session): void {
   n.show()
 }
 
+const toSessionEventInput = (s: Session): SessionEventInput => ({
+  id: s.id,
+  status: s.status,
+  isLive: s.isLive,
+  label: s.ticket ?? s.name ?? s.projectName,
+  title: (s.ticket ? lastTasks[s.ticket]?.title : null) ?? s.firstPrompt ?? ''
+})
+
+const jobSessionId = (job: Job): string | null => job.sessionId
+const isPresent = (id: string | null): id is string => !!id
+const isPrefixOf =
+  (full: string) =>
+  (prefix: string): boolean =>
+    full.startsWith(prefix)
+const sessionIdOf = (s: Session): string => s.id
+
+const reportSessionEvents = (shown: Session[]): void => {
+  const jobSessionIds = appState.orchestrator.jobs.map(jobSessionId).filter(isPresent)
+  const isJobSession = (s: Session): boolean => jobSessionIds.some(isPrefixOf(s.id))
+  const dispatcherId = findDispatcherSession(lastSessions, appState.orchestrator.dispatcherSessionId)?.id
+  const skipIds = shown.filter(isJobSession).map(sessionIdOf).concat(dispatcherId ? [dispatcherId] : [])
+  const result = sessionEvents(sessionStatuses, shown.map(toSessionEventInput), skipIds, Date.now())
+  sessionStatuses = result.next
+  if (!dispatcherLive()) return
+  const isWaiting = (s: Session): boolean => s.isLive && s.status === 'waiting'
+  const toWaitingSession = (s: Session): WaitingSession => ({ ...toSessionEventInput(s), prompt: sessionPendingPrompt(s.id).prompt })
+  const waiting = sessionWaitingEvents(seenSessionPrompts, shown.filter(isWaiting).map(toWaitingSession), skipIds, Date.now())
+  seenSessionPrompts = waiting.seen
+  const added = [...result.events, ...waiting.events]
+  appendDispatchEvents(added)
+}
+
 function updateAttention(sessions: Session[], shown: Session[]): void {
   if (!mainWindow) return
   const waitingIds = new Set<string>()
@@ -3365,6 +3859,7 @@ function updateAttention(sessions: Session[], shown: Session[]): void {
     }
   }
   for (const id of [...notifiedWaiting]) if (!waitingIds.has(id)) notifiedWaiting.delete(id)
+  reportSessionEvents(shown)
   if (isProcessScanReady) {
     const check = finishedTransitions(lastTurnStatus, shown)
     lastTurnStatus = check.next
@@ -4051,11 +4546,15 @@ if (!app.requestSingleInstanceLock()) {
     launcherWindow?.close()
     openView(view)
   })
-  const onServerStart = (_e: unknown, key: string, cwd: string, spec: ServerSpec, port: number | null, cols: number, rows: number): ReturnType<typeof startServer> => {
+  const onServerStart = async (_e: unknown, key: string, cwd: string, spec: ServerSpec, port: number | null, cols: number, rows: number): ReturnType<typeof startServer> => {
     clearUserStopped(key)
-    return startServer(key, cwd, spec, port, cols, rows)
+    return answerUserStart(key, true, await startServer(key, cwd, spec, port, cols, rows))
   }
   ipcMain.handle('server-start', onServerStart)
+  ipcMain.on('server-request-answer', (_e, key: string, isStart: boolean) => answerStartRequest(key, isStart === true))
+  ipcMain.on('get-server-requests', (e) => {
+    e.returnValue = startRequests.keys()
+  })
   ipcMain.handle('ide-files', (_e, cwd: string) => ideFiles(cwd))
   ipcMain.handle('ide-search', (_e, cwd: string, query: string, scope: string, isWord: boolean) => ideSearch(cwd, query, scope, isWord))
   ipcMain.handle('ide-status', (_e, cwd: string) => ideStatus(cwd))
@@ -4106,8 +4605,8 @@ if (!app.requestSingleInstanceLock()) {
     const token = appState.settings.jiraToken.trim()
     return token ? fetchTicketDetail(appState.settings.jiraBase, token, key) : null
   })
-  ipcMain.on('server-profile', (e, cwd: string) => {
-    e.returnValue = serverProfile(cwd)
+  ipcMain.on('server-profile', (e, cwd: string, kind?: string) => {
+    e.returnValue = serverProfile(cwd, asServerKind(kind))
   })
   ipcMain.on('open-in-chrome', (_e, url: string, key?: string) => {
     if (/^https?:\/\/[a-z0-9.-]+(:\d+)?(\/|$)/i.test(url)) openInChrome(url, typeof key === 'string' && /^[A-Z][A-Z0-9]+-\d+$/.test(key) ? key : null)
@@ -4174,12 +4673,15 @@ if (!app.requestSingleInstanceLock()) {
     return { repo, folder: await branchFolder(repo, mr.sourceBranch) }
   })
   ipcMain.handle('mr-start-address', (_e, key: string) => startAddress(key))
+  ipcMain.on('mr-seen', (_e, key: string) => markMrSeen(key))
   ipcMain.handle('orchestrator-start', (_e, jobs: unknown) => startJobs(jobs))
   ipcMain.handle('orchestrator-set-autonomy', (_e, id: string, autonomy: Autonomy) => setJobAutonomy(id, autonomy))
   ipcMain.handle('orchestrator-remove', (_e, id: string) => removeJob(id))
   ipcMain.handle('orchestrator-adopt', (_e, sessionId: string) => adoptSession(sessionId))
   ipcMain.handle('orchestrator-session-autonomy', (_e, sessionId: string, choice: AutonomyChoice) => setSessionAutonomy(sessionId, choice))
   ipcMain.handle('orchestrator-get', () => appState.orchestrator)
+  ipcMain.handle('dispatcher-open', () => openDispatcher())
+  ipcMain.handle('set-coordinator-on', (_e, isOn: boolean) => setCoordinatorOn(isOn === true))
   ipcMain.handle('local-hosts', () => listLocalHosts())
   ipcMain.handle('close-chrome', async (_e, key: string | null) => ({ error: await closeChrome(typeof key === 'string' ? key : null) }))
   ipcMain.handle('ticket-server', async (_e, key: string, cwd: string | null) => serverRoute({ ticket: key, cwd: cwd ?? '' }, true))
@@ -4194,8 +4696,13 @@ if (!app.requestSingleInstanceLock()) {
   })
   ipcMain.handle('mr-status', async (_e, key: string) => {
     const found = mrForAction(key)
-    if (!found) return { state: null, overview: null, approvals: null, discussions: null, drafts: null, diffRefs: null, problem: 'This merge request is no longer in your list' }
-    return fetchMrStatus(appState.settings.gitlabBase, found.token, found.mr.projectId, found.mr.iid)
+    if (!found) return { state: null, overview: null, approvals: null, discussions: null, drafts: null, commits: null, diffRefs: null, problem: 'This merge request is no longer in your list' }
+    return fetchMrStatus(appState.settings.gitlabBase, found.token, found.mr.projectId, found.mr.iid, parseBots(appState.settings.orchestratorBots))
+  })
+  ipcMain.handle('mr-blob', async (_e, projectPath: string, ref: string, path: string) => {
+    const token = appState.settings.gitlabToken.trim()
+    if (!token || typeof projectPath !== 'string' || typeof ref !== 'string' || typeof path !== 'string') return null
+    return fetchBlobText(appState.settings.gitlabBase, token, projectPath, ref, path)
   })
   const offerReleaseStatus = async (ticket: string | null): Promise<string | null> => {
     const token = appState.settings.jiraToken.trim()
@@ -4325,6 +4832,61 @@ ${text.length > 600 ? `${text.slice(0, 600)}…` : text}` : line
     if (!token || !/^[A-Z][A-Z0-9]*-\d+$/i.test(ticket ?? '')) return null
     return findTicketMr(appState.settings.gitlabBase, token, ticket.toUpperCase())
   })
+  ipcMain.handle('release-check', async (_e, tickets: { key: string; summary: string; status: string }[]): Promise<ReleaseRow[]> => {
+    const token = appState.settings.gitlabToken.trim()
+    if (!token) return []
+    const rows: ReleaseRow[] = []
+    for (const ticket of tickets ?? []) rows.push(await checkRelease(appState.settings.gitlabBase, token, ticket, opisDir()))
+    return rows
+  })
+  ipcMain.handle('release-run', async (_e, requestedKeys: string[]): Promise<ReleaseResult[]> => {
+    const keys = Array.isArray(requestedKeys) ? requestedKeys : []
+    const jiraToken = appState.settings.jiraToken.trim()
+    const gitlabToken = appState.settings.gitlabToken.trim()
+    const toError = (key: string, error: string): ReleaseResult => ({ key, error, done: [] })
+    const toMissingTokenError = (key: string): ReleaseResult => toError(key, 'Add a Jira and GitLab token in Settings first')
+    if (!jiraToken || !gitlabToken) return keys.map(toMissingTokenError)
+    const skipped: ReleaseResult[] = []
+    const ready: string[] = []
+    for (const key of keys) {
+      const issue = await fetchIssue(appState.settings.jiraBase, jiraToken, key)
+      if (!issue) {
+        skipped.push(toError(key, `Not ready: could not read ${key} from Jira`))
+        continue
+      }
+      const row = await checkRelease(appState.settings.gitlabBase, gitlabToken, { key, summary: issue.summary ?? '', status: issue.status }, opisDir())
+      if (isReleasable(row)) ready.push(key)
+      else skipped.push(toError(key, `Not ready: ${row.blockers[0] ?? 'status is not Waiting for internal release'}`))
+    }
+    if (!ready.length) return skipped
+    const detail = `${ready.join('\n')}\n\nMoves each to Internal testing, posts test-case.md as a comment and removes you as assignee.`
+    if (!(await confirmMr(`Hand ${ready.length} ticket(s) to QA?`, 'Hand to QA', detail))) return []
+    const base = appState.settings.jiraBase
+    const toBody = (c: { body: string }): string => c.body
+    const readStatus = async (key: string): Promise<string | null> => (await fetchIssue(base, jiraToken, key))?.status ?? null
+    const readTransitions = (key: string): ReturnType<typeof fetchTransitions> => fetchTransitions(base, jiraToken, key)
+    const runTransition = (key: string, id: string): Promise<boolean> => doTransition(base, jiraToken, key, id)
+    const readComments = async (key: string): Promise<string[] | null> => {
+      const detailed = await fetchTicketDetail(base, jiraToken, key)
+      return detailed ? detailed.comments.map(toBody) : null
+    }
+    const addComment = (key: string, body: string): Promise<boolean> => postComment(base, jiraToken, key, body)
+    const removeAssignee = (key: string): Promise<boolean> => unassignIssue(base, jiraToken, key)
+    const readTestCases = (key: string): string | null => findTestCases(opisDir(), key)
+    const deps: ReleaseDeps = {
+      status: readStatus,
+      transitions: readTransitions,
+      transition: runTransition,
+      comments: readComments,
+      comment: addComment,
+      unassign: removeAssignee,
+      testCases: readTestCases
+    }
+    const done: ReleaseResult[] = []
+    for (const key of ready) done.push(await releaseTicket(key, deps))
+    void refreshMyTasks()
+    return [...skipped, ...done]
+  })
   ipcMain.handle('mr-review', async (_e, key: string, action: MrReviewAction) => {
     const found = mrForAction(key)
     if (!found || !action?.kind) return { error: 'This merge request is no longer in your list', isCancelled: false }
@@ -4427,6 +4989,19 @@ ${text.length > 600 ? `${text.slice(0, 600)}…` : text}` : line
       return null
     }
   })
+  ipcMain.handle('task-docs', (_e, ticket: string) => {
+    const folder = lastTasks[ticket]?.folder
+    if (!folder) return null
+    try {
+      const isSmallMarkdown = (d: Dirent): boolean => d.isFile() && d.name.toLowerCase().endsWith('.md') && statSync(joinPath(folder, d.name)).size <= 200 * 1024
+      const nameOf = (d: Dirent): string => d.name
+      const toDoc = (name: string): { name: string; text: string } => ({ name, text: readFileSync(joinPath(folder, name), 'utf8') })
+      const names = readdirSync(folder, { withFileTypes: true }).filter(isSmallMarkdown).map(nameOf).sort()
+      return names.map(toDoc)
+    } catch {
+      return null
+    }
+  })
   ipcMain.on('open-task-file', (_e, ticket: string, name: string) => {
     const folder = lastTasks[ticket]?.folder
     if (!folder) return
@@ -4460,6 +5035,11 @@ ${text.length > 600 ? `${text.slice(0, 600)}…` : text}` : line
     deleteWorktree(path, branch)
   )
   ipcMain.on('worktree-open', (_e, path: string) => openWorktree(path))
+  ipcMain.handle('worktree-list', () => listWorktrees())
+  ipcMain.handle('worktree-status', (_e, path: string) => {
+    const readStatus = (): Promise<WorktreeStatus> => readWorktreeStatus(path)
+    return statusLimit(readStatus)
+  })
   ipcMain.handle(
     'start-task',
     (_e, key: string, title: string, repo: string, mode: 'vscode' | 'background') =>

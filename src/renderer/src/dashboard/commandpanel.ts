@@ -50,7 +50,7 @@ export interface TileLayout {
 
 export type ViewLayout = Record<string, TileLayout>
 
-export const DEFAULT_TILE = { w: 1, h: 4 }
+export const DEFAULT_TILE = { w: 1, h: 6 }
 
 export const layoutKey = (view: LayoutKey): string => `orch.layout.${view}`
 
@@ -86,6 +86,18 @@ export const readLayout = (view: LayoutKey): ViewLayout => {
 export const writeLayout = (view: LayoutKey, layout: ViewLayout): void => {
   try {
     localStorage.setItem(layoutKey(view), JSON.stringify(layout))
+  } catch {
+    return
+  }
+}
+
+export const clearLayouts = (view: PanelViewKey): void => {
+  const pinnedKey = layoutKey('pinned')
+  const isOfView = (key: string): boolean =>
+    view === 'pinned' ? key === pinnedKey : key.startsWith('orch.layout.') && key !== pinnedKey
+  const removeKey = (key: string): void => localStorage.removeItem(key)
+  try {
+    Object.keys(localStorage).filter(isOfView).forEach(removeKey)
   } catch {
     return
   }
@@ -597,6 +609,12 @@ export const trackWorkingSince = (
   const isWorking = (s: Session): boolean => s.status === 'working'
   const sinceOf = (s: Session): [string, number] => [s.id, previous[s.id] ?? now]
   return Object.fromEntries(sessions.filter(isWorking).map(sinceOf))
+}
+
+export const orderBySince = (sessions: Session[], since: Record<string, number>): Session[] => {
+  const sinceOf = (s: Session): number => since[s.id] ?? Number.POSITIVE_INFINITY
+  const bySince = (a: Session, b: Session): number => sinceOf(a) - sinceOf(b) || a.id.localeCompare(b.id)
+  return [...sessions].sort(bySince)
 }
 
 export const trackWaitingSince = (

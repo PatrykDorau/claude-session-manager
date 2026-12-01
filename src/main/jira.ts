@@ -161,6 +161,19 @@ export const doTransition = async (browseBase: string, token: string, key: strin
   }
 }
 
+export const unassignIssue = async (browseBase: string, token: string, key: string): Promise<boolean> => {
+  try {
+    const res = await fetch(`${new URL(browseBase).origin}/rest/api/2/issue/${encodeURIComponent(key)}/assignee`, {
+      method: 'PUT',
+      headers: jiraHeaders(token),
+      body: JSON.stringify({ name: null })
+    })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
 export const searchIssues = async (
   browseBase: string,
   token: string,
@@ -192,6 +205,18 @@ export const fetchPriority = async (browseBase: string, token: string, key: stri
     return res.ok ? parsePriority(await res.json()) : undefined
   } catch {
     return undefined
+  }
+}
+
+export const fetchStatus = async (browseBase: string, token: string, key: string): Promise<unknown | null> => {
+  try {
+    const res = await fetch(`${new URL(browseBase).origin}/rest/api/2/issue/${encodeURIComponent(key)}?fields=status`, {
+      headers: jiraHeaders(token),
+      signal: AbortSignal.timeout(15000)
+    })
+    return res.ok ? await res.json() : null
+  } catch {
+    return null
   }
 }
 
