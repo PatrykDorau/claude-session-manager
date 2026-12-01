@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount, onActivated, nextTick } from 'vue'
 import '@xterm/xterm/css/xterm.css'
-import type { SessionDetail, TerminalMode } from '../types'
+import type { MissingFolder, SessionDetail, TerminalMode } from '../types'
 import { isQuickExit } from './dashboard'
+import { missingFolderText } from './missingfolder'
 import { acquireTerminal, releaseTerminal, showTerminalIn, startHeartbeat, syncPtySize } from './terminalpool'
 
 const props = defineProps<{ sessionId: string; projectName: string; isAutoResume?: boolean; sleptAt?: number | null }>()
@@ -146,7 +147,39 @@ const runAttached = async (start: (cols: number, rows: number) => Promise<{ erro
   }
 }
 
-const resumeHere = (): Promise<boolean> => runAttached((cols, rows) => window.api.openTerminal(props.sessionId, cols, rows))
+const missingFolder = ref<MissingFolder | null>(null)
+const isRestoring = ref(false)
+const restoreError = ref<string | null>(null)
+const missingText = computed(() => (missingFolder.value ? missingFolderText(missingFolder.value) : null))
+
+const openHere = async (cols: number, rows: number): Promise<{ error: string | null }> => {
+  const result = await window.api.openTerminal(props.sessionId, cols, rows)
+  missingFolder.value = result.missingFolder ?? null
+  return result
+}
+const resumeHere = async (): Promise<boolean> => {
+  const isOpened = await runAttached(openHere)
+  if (missingFolder.value) {
+    error.value = null
+    setMode('resume')
+  }
+  return isOpened
+}
+const restoreFolder = async (): Promise<void> => {
+  isRestoring.value = true
+  restoreError.value = null
+  try {
+    const result = await window.api.restoreWorktree(props.sessionId)
+    restoreError.value = result.error
+    if (result.error) return
+    missingFolder.value = null
+    await resumeHere()
+  } catch (e) {
+    restoreError.value = String(e)
+  } finally {
+    isRestoring.value = false
+  }
+}
 const takeOver = (): Promise<boolean> => runAttached((cols, rows) => window.api.takeOver(props.sessionId, cols, rows))
 const takeOverInteractive = async (): Promise<void> => {
   const isDone = await runAttached((cols, rows) => window.api.takeOverInteractive(props.sessionId, cols, rows))
@@ -247,18 +280,28 @@ onBeforeUnmount(() => {
           <span class="dollar">$</span>
           {{ mode === 'resume' ? 'claude --resume' : 'claude attach' }} <span class="dim">{{ (mode === 'resume' ? sessionId : (detail?.agentId ?? sessionId)).slice(0, 8) }}</span>
         </div>
-        <p v-if="mode === 'resume' && sleepLabel" class="dim">{{ sleepLabel }}</p>
-        <p v-if="mode === 'resume'">This session is closed. Open it here to continue the conversation in this terminal.</p>
+        <template v-if="mode === 'resume' && missingText">
+          <p class="warn">{{ missingText.message }}</p>
+          <p v-if="missingText.warning">{{ missingText.warning }}</p>
+          <p v-if="restoreError" class="warn">{{ restoreError }}</p>
+          <div v-if="missingText.button && !restoreError" class="acts">
+            <button class="db" :disabled="isRestoring" @click="restoreFolder">
+              <span v-if="isRestoring" class="spin" />{{ missingText.button }}
+            </button>
+          </div>
+        </template>
+        <p v-else-if="mode === 'resume' && sleepLabel" class="dim">{{ sleepLabel }}</p>
+        <p v-if="mode === 'resume' && !missingText">This session is closed. Open it here to continue the conversation in this terminal.</p>
         <p v-else-if="mode === 'elsewhere'">
           This session is open in VS Code. Opening it here moves it to the dashboard; Claude keeps working and
           "Open in VS Code" moves it back.
         </p>
-        <p v-else>
+        <p v-else-if="mode === 'external'">
           This session runs in another terminal ({{ projectName }}). Take over moves it here: it continues in this terminal
           with the whole conversation.
         </p>
         <div class="acts">
-          <button v-if="mode === 'resume'" class="db" @click="resumeHere">Open session here</button>
+          <button v-if="mode === 'resume' && (!missingText?.button || restoreError)" class="db" @click="resumeHere">Open session here</button>
           <button v-if="mode === 'elsewhere'" class="db" @click="takeOver">Open session here</button>
           <button v-if="mode === 'external'" class="db" :disabled="isBusy" @click="takeOverInteractive">Take over here</button>
           <button v-if="mode === 'elsewhere'" class="db ghost" @click="emit('focusVscode')">Focus in VS Code</button>

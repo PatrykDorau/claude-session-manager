@@ -1,5 +1,6 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type {
+  MissingFolder,
   CloseCandidate,
   BranchChanges,
   ChangedFile,
@@ -140,7 +141,8 @@ declare global {
       onDockState: (cb: (s: { isDocked: boolean; edge: 'left' | 'right' }) => void) => void
       onMenuState: (cb: (open: boolean) => void) => void
       terminalMode: (id: string) => Promise<TerminalMode>
-      openTerminal: (id: string, cols: number, rows: number) => Promise<{ error: string | null }>
+      openTerminal: (id: string, cols: number, rows: number) => Promise<{ error: string | null; missingFolder?: MissingFolder }>
+      restoreWorktree: (id: string) => Promise<{ error: string | null }>
       writeTerminal: (id: string, data: string) => void
       resizeTerminal: (id: string, cols: number, rows: number) => void
       closeTerminal: (id: string) => void

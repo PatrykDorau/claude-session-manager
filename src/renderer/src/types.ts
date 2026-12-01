@@ -50,6 +50,16 @@ export interface Session {
   jiraStatus?: string | null
   manualTicket?: boolean
   continuedAs?: string | null
+  isFolderMissing: boolean
+}
+
+export type RestoreSource = { kind: 'local'; branch: string } | { kind: 'origin'; branch: string } | { kind: 'develop' } | { kind: 'none' }
+
+export interface MissingFolder {
+  path: string
+  repo: string | null
+  branch: string | null
+  source: RestoreSource
 }
 
 export interface TaskMeta {
