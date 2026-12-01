@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import type {
+  MissingFolder,
   LocalHost,
   MrVersionDiff,
   MrStatus,
@@ -227,8 +228,9 @@ const api = {
     ipcRenderer.on('menu-state', (_e, open) => cb(open))
   },
   terminalMode: (id: string): Promise<TerminalMode> => ipcRenderer.invoke('terminal-mode', id),
-  openTerminal: (id: string, cols: number, rows: number): Promise<{ error: string | null }> =>
+  openTerminal: (id: string, cols: number, rows: number): Promise<{ error: string | null; missingFolder?: MissingFolder }> =>
     ipcRenderer.invoke('terminal-open', id, cols, rows),
+  restoreWorktree: (id: string): Promise<{ error: string | null }> => ipcRenderer.invoke('terminal-restore-worktree', id),
   writeTerminal: (id: string, data: string): void => ipcRenderer.send('terminal-write', id, data),
   resizeTerminal: (id: string, cols: number, rows: number): void => ipcRenderer.send('terminal-resize', id, cols, rows),
   closeTerminal: (id: string): void => ipcRenderer.send('terminal-close', id),

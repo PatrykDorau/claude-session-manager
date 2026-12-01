@@ -85,6 +85,17 @@ export const mergeClearedSessions = (raw: RawSession[], cleared: Map<string, str
   })
 }
 
+export const markMissingFolders = (sessions: Session[], isFolder: (path: string) => boolean): Session[] => {
+  const isMissingByPath = new Map<string, boolean>()
+  const isMissing = (path: string): boolean => {
+    if (!path) return false
+    if (!isMissingByPath.has(path)) isMissingByPath.set(path, !isFolder(path))
+    return isMissingByPath.get(path) === true
+  }
+  const withMissingFlag = (s: Session): Session => ({ ...s, isFolderMissing: isMissing(s.projectPath) })
+  return sessions.map(withMissingFlag)
+}
+
 export function buildSessions(
   raw: RawSession[],
   openIds: string[],
@@ -120,7 +131,8 @@ export function buildSessions(
       model: r.model,
       contextTokens: r.contextTokens,
       dirty: false,
-      stages: r.stages ?? []
+      stages: r.stages ?? [],
+      isFolderMissing: false
     }
   })
 

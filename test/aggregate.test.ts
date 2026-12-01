@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest'
-import { buildSessions, computeOpen, mergeClearedSessions, parseClearLink, type RawSession } from '../src/main/aggregate'
+import { describe, it, expect, vi } from 'vitest'
+import { buildSessions, computeOpen, markMissingFolders, mergeClearedSessions, parseClearLink, type RawSession } from '../src/main/aggregate'
 
 const now = 1_000_000
 
@@ -28,6 +28,19 @@ describe('computeOpen', () => {
   it('drops everything once the folder is no longer locked', () => {
     const out = computeOpen({ old: 'c:/x/krs' }, raw, ['new'], ['c:/x/web'])
     expect(out).toEqual({ web: 'c:/x/web' })
+  })
+})
+
+describe('markMissingFolders', () => {
+  const rawIn = (id: string, cwd: string | null): RawSession => ({ id, cwd, gitBranch: null, firstPrompt: null, mtimeMs: now, needsInput: false, active: false, done: false, pendingToolUse: false, model: null, contextTokens: null })
+
+  it('marks sessions whose folder does not exist and checks each folder once', () => {
+    const sessions = buildSessions([rawIn('a', 'C:/gone'), rawIn('b', 'C:/gone'), rawIn('c', 'C:/here'), rawIn('d', null)], [], now)
+    const isFolder = vi.fn((path: string) => path === 'C:/here')
+    const out = markMissingFolders(sessions, isFolder)
+    const missingById = Object.fromEntries(out.map((s) => [s.id, s.isFolderMissing]))
+    expect(missingById).toEqual({ a: true, b: true, c: false, d: false })
+    expect(isFolder).toHaveBeenCalledTimes(2)
   })
 })
 

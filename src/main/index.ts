@@ -41,7 +41,7 @@ import { homedir } from 'node:os'
 import { release } from 'node:os'
 import { scanRaw, type ScanResult } from './scanner'
 import { isSameSessions } from './filecache'
-import { buildSessions, type RawSession } from './aggregate'
+import { buildSessions, markMissingFolders, type RawSession } from './aggregate'
 import { pruneSlept, sessionsToSleep, sleepSession, sleptAtOf, type SleepCandidate } from './sleep'
 import { normalizePath } from './lock'
 import {
@@ -203,6 +203,8 @@ import { nearestEdge, dockBounds, pickDisplay } from './dock'
 import { registerAppBar, unregisterAppBar } from './appbar'
 import { fetchUsage } from './usage'
 import type { UsageResult } from '../renderer/src/types'
+import type { MissingFolder } from '../renderer/src/types'
+import { branchOf, pickRestoreSource, worktreeAddArgs, worktreeRepoRoot } from './worktreerestore'
 import {
   addLog,
   followSession,
@@ -630,7 +632,7 @@ async function pushSessions(): Promise<void> {
       }
     }
   const openIds = [...new Set([...liveAgentIds, ...cachedRunningIds])]
-  const sessions = buildSessions(raw, openIds, Date.now(), 8000, parsePrefixes(appState.settings.ticketPrefixes))
+  const sessions = markMissingFolders(buildSessions(raw, openIds, Date.now(), 8000, parsePrefixes(appState.settings.ticketPrefixes)), existsSync)
   const isLiveSession = (s: Session): boolean => s.isLive
   const idOfSession = (s: Session): string => s.id
   const prunedSlept = pruneSlept(appState.sleptSessions, new Set(sessions.filter(isLiveSession).map(idOfSession)))
@@ -3507,8 +3509,42 @@ interface OpenOptions {
   isAttachOnly?: boolean
 }
 
-const openTerminal = (id: string, cols: number, rows: number, options: OpenOptions = {}): Promise<{ error: string | null }> => {
-  const openNow = (isCurrent: () => boolean): Promise<{ error: string | null }> => openTerminalNow(id, cols, rows, isCurrent, options)
+interface OpenResult {
+  error: string | null
+  missingFolder?: MissingFolder
+}
+
+const isRefPresent = async (repo: string, ref: string): Promise<boolean> => (await runGit(repo, ['rev-parse', '--verify', '--quiet', ref])).isOk
+
+const inspectMissingFolder = async (s: Session): Promise<MissingFolder> => {
+  const repo = worktreeRepoRoot(s.projectPath)
+  const branch = branchOf(s.gitBranch)
+  if (!repo || !existsSync(repo)) return { path: s.projectPath, repo: null, branch, source: { kind: 'none' } }
+  await runGit(repo, ['fetch', 'origin'])
+  const refs = {
+    isLocal: branch ? await isRefPresent(repo, `refs/heads/${branch}`) : false,
+    isOrigin: branch ? await isRefPresent(repo, `refs/remotes/origin/${branch}`) : false,
+    isDevelop: await isRefPresent(repo, 'refs/remotes/origin/develop')
+  }
+  return { path: s.projectPath, repo, branch, source: pickRestoreSource(branch, refs) }
+}
+
+const restoreWorktree = async (id: string): Promise<{ error: string | null }> => {
+  const s = sessionById(id)
+  if (!s) return { error: 'session not found' }
+  if (existsSync(s.projectPath)) return { error: null }
+  const missing = await inspectMissingFolder(s)
+  const args = worktreeAddArgs(missing.path, missing.source)
+  if (!missing.repo || !args) return { error: 'nothing to restore from' }
+  await runGit(missing.repo, ['worktree', 'prune'])
+  const added = await runGit(missing.repo, args)
+  if (!added.isOk) return { error: added.err || 'git worktree add failed' }
+  linkNodeModules(missing.path, missing.repo)
+  return { error: null }
+}
+
+const openTerminal = (id: string, cols: number, rows: number, options: OpenOptions = {}): Promise<OpenResult> => {
+  const openNow = (isCurrent: () => boolean): Promise<OpenResult> => openTerminalNow(id, cols, rows, isCurrent, options)
   return openGuard.run(id, openNow)
 }
 
@@ -3518,10 +3554,11 @@ const openTerminalNow = async (
   rows: number,
   isCurrent: () => boolean,
   { isKeepSize = false, isAttachOnly = false }: OpenOptions
-): Promise<{ error: string | null }> => {
+): Promise<OpenResult> => {
   const s = sessionById(id)
   const exe = resolveClaudeExe()
   if (!s) return { error: 'session not found' }
+  if (!existsSync(s.projectPath)) return { error: 'folder missing', missingFolder: await inspectMissingFolder(s) }
   if (!exe) return { error: 'claude.exe not found' }
   const mode = await modeOf(id)
   if (!isCurrent()) return CANCELLED
@@ -4930,6 +4967,7 @@ ${text.length > 600 ? `${text.slice(0, 600)}…` : text}` : line
   ipcMain.on('set-full-screen', setFullScreen)
   ipcMain.handle('terminal-mode', (_e, id: string) => modeOf(id))
   ipcMain.handle('terminal-open', (_e, id: string, cols: number, rows: number) => openTerminal(id, cols, rows))
+  ipcMain.handle('terminal-restore-worktree', (_e, id: string) => restoreWorktree(id))
   const onTerminalWrite = (_e: unknown, id: string, data: string): void => terminalWriter.write(id, data)
   ipcMain.on('terminal-write', onTerminalWrite)
   ipcMain.on('terminal-resize', (_e, id: string, cols: number, rows: number) => ptyHost.resize(id, cols, rows))

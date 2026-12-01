@@ -2,6 +2,7 @@
 import { ref, shallowRef, computed, watch, nextTick, onMounted, onBeforeUnmount, onActivated, onDeactivated } from 'vue'
 import { followId, followIds, isSuperseded, barTabs, roleHeadIds } from './follow'
 import { sessionRole, roleLabel, type SessionRole } from './tabs'
+import { FOLDER_DELETED_MARK } from './missingfolder'
 import { findAddressSession } from './mrs'
 import { flashElement, type MrState } from './mrstate'
 import type { DevServer, MrDraftNote, MrFile, MrRow, Session, SessionDetail, TerminalMode, TicketMr, Stage } from '../types'
@@ -174,7 +175,8 @@ const headIds = computed(() => roleHeadIds(allSessions.value, roleOf))
 const olderSessions = computed(() =>
   props.row.sessions.filter((s) => !tabSessions.value.some((t) => t.id === s.id)).sort((a, b) => b.lastActive - a.lastActive)
 )
-const sessionLabel = (s: Session): string => roleLabel(roleOf(s), s, props.row.key)
+const folderMark = (s: Session): string => (s.isFolderMissing ? FOLDER_DELETED_MARK : '')
+const sessionLabel = (s: Session): string => `${roleLabel(roleOf(s), s, props.row.key)}${folderMark(s)}`
 const implementingSessionId = computed(
   () => props.row.sessions.find((s) => roleOf(s) === 'main')?.id ?? session.value?.id ?? null
 )
@@ -741,7 +743,7 @@ onBeforeUnmount(() => {
             </button>
             <select v-if="olderSessions.length" class="older" :value="''" @change="pickFromSelect">
               <option value="" disabled>Older sessions…</option>
-              <option v-for="s in olderSessions" :key="s.id" :value="s.id">{{ s.name ?? s.projectName }} · {{ ago(s.lastActive) }}</option>
+              <option v-for="s in olderSessions" :key="s.id" :value="s.id">{{ s.name ?? s.projectName }} · {{ ago(s.lastActive) }}{{ folderMark(s) }}</option>
             </select>
           </div>
           <button v-if="tab === 'mr'" class="collapse" title="Hide Claude" @click="toggleMrClaude">▸</button>
