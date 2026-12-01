@@ -15,17 +15,18 @@ import SettingsPanel from '../components/SettingsPanel.vue'
 import AgentList from './AgentList.vue'
 import AgentView from './AgentView.vue'
 import HostsView from './HostsView.vue'
+import ServerRequests from './ServerRequests.vue'
 import CatalogView from './CatalogView.vue'
 import InsightsView from './InsightsView.vue'
 import TimesheetView from './TimesheetView.vue'
 import FlowView from './FlowView.vue'
-import OrchestratorView from './OrchestratorView.vue'
+import CoordinatorView from './CoordinatorView.vue'
 import { mrOfSession } from './commandpanel'
 import StartJobsDialog from './StartJobsDialog.vue'
 import type { Job, OrchestratorState } from '../../../main/orchestrator'
 import { attentionCount } from './orchestrator'
 import InboxPopup from './InboxPopup.vue'
-import { buildInboxRows, buildLiveRows, nextInboxId, type InboxRow, type LiveOrder } from './inbox'
+import { buildInboxRows, buildLiveRows, dispatcherRows, nextInboxId, type InboxRow, type LiveOrder } from './inbox'
 import StatusBar from './StatusBar.vue'
 import PromptSearch from './PromptSearch.vue'
 import { treeCounts, filterGroups } from './agenttree'
@@ -36,6 +37,8 @@ import { findReviewSession } from './mrs'
 import { FOCUS_PING_MS, startFocusPing, type ActivitySurface } from './activity'
 import { countOpenHosts } from './hosts'
 import { onVisible, whenVisible } from './visibility'
+import { appShortcut } from './shortcuts'
+import DispatcherOverlay from './DispatcherOverlay.vue'
 
 const sessions = ref<Session[]>([])
 const tasks = ref<Record<string, TaskMeta>>({})
@@ -110,9 +113,11 @@ const openTicket = (key: string): void => {
   page.value = 'tickets'
   selectedKey.value = key
 }
-const openMr = (key: string, sessionId: string | null = null): void => {
+const openMr = (key: string, sessionId: string | null = null, isFromMrList = false): void => {
   if (!key) return
-  const route = routeMr(myMrs.value.items.find((m) => m.key === key) ?? null, myMrs.value.myName ?? null, rows.value.map((r) => r.key))
+  const isOpenedMr = (m: MrRow): boolean => m.key === key
+  const toTicketKey = (r: { key: string }): string => r.key
+  const route = routeMr(myMrs.value.items.find(isOpenedMr) ?? null, myMrs.value.myName ?? null, rows.value.map(toTicketKey), isFromMrList)
   if (route.page === 'tickets') {
     openTicket(route.key)
     tabRequest.value = { key: route.key, tab: sessionId ? 'work' : 'mr', sessionId, at: Date.now() }
@@ -123,6 +128,11 @@ const openMr = (key: string, sessionId: string | null = null): void => {
 }
 
 const focusSession = (target: { ticket: string | null; sessionId: string }): void => {
+  if (dispatcherId.value && target.sessionId.startsWith(dispatcherId.value)) {
+    if (page.value === 'today') coordinatorFocus.value += 1
+    else isDispatcherOpen.value = true
+    return
+  }
   if (target.ticket) {
     openTicket(target.ticket)
     tabRequest.value = { key: target.ticket, tab: 'work', sessionId: target.sessionId, at: Date.now() }
@@ -166,11 +176,68 @@ const viewingId = computed(() => {
 watch(viewingId, (id) => window.api.setViewingSession(id), { immediate: true })
 const isPromptSearchOpen = ref(false)
 const onGlobalKey = (ev: KeyboardEvent): void => {
-  if (!ev.ctrlKey || ev.altKey || ev.shiftKey || ev.key.toLowerCase() !== 'k') return
+  const shortcut = appShortcut(ev)
+  if (!shortcut) return
   ev.preventDefault()
   ev.stopPropagation()
+  if (ev.repeat) return
+  if (shortcut === 'dispatcher') {
+    void toggleDispatcher()
+    return
+  }
   promptTargetId.value = viewingId.value
   isPromptSearchOpen.value = !isPromptSearchOpen.value
+}
+const dispatcherId = ref<string | null>(null)
+const isDispatcherOpen = ref(false)
+const isDispatcherStarting = ref(false)
+const dispatcherError = ref<string | null>(null)
+const isDispatcherSession = (s: Session): boolean => !!dispatcherId.value && s.id.startsWith(dispatcherId.value)
+const dispatcherSession = computed(() => sessions.value.find(isDispatcherSession) ?? null)
+const isPanelSession = (s: Session): boolean => !isDispatcherSession(s)
+const dispatcherCards = computed(() => dispatcherRows(inboxRows.value, dispatcherId.value))
+const isCardWaiting = (r: InboxRow): boolean => r.status === 'waiting'
+const dispatcherCount = computed(() => ({ total: dispatcherCards.value.length, isWaiting: dispatcherCards.value.some(isCardWaiting) }))
+const panelSessionList = computed(() => sessions.value.filter(isPanelSession))
+const isCoordinatorOn = ref(true)
+const switchCoordinator = async (isOn: boolean): Promise<void> => {
+  isDispatcherStarting.value = isOn
+  try {
+    dispatcherError.value = (await window.api.setCoordinatorOn(isOn)).error
+  } finally {
+    isDispatcherStarting.value = false
+  }
+}
+const turnCoordinatorOn = (): Promise<void> => switchCoordinator(true)
+const coordinatorFocus = ref(0)
+const closeOverlayOnToday = (): void => {
+  if (page.value === 'today') isDispatcherOpen.value = false
+}
+watch(page, closeOverlayOnToday)
+const toggleDispatcher = async (): Promise<void> => {
+  if (page.value === 'today') {
+    isDispatcherOpen.value = false
+    coordinatorFocus.value += 1
+    if (isCoordinatorOn.value && !dispatcherSession.value) await startDispatcher()
+    return
+  }
+  if (isDispatcherOpen.value) {
+    isDispatcherOpen.value = false
+    return
+  }
+  isDispatcherOpen.value = true
+  if (!isCoordinatorOn.value) return
+  await startDispatcher()
+}
+const startDispatcher = async (): Promise<void> => {
+  isDispatcherStarting.value = true
+  try {
+    const result = await window.api.openDispatcher()
+    dispatcherError.value = result.error
+    dispatcherId.value = result.sessionId ?? dispatcherId.value
+  } finally {
+    isDispatcherStarting.value = false
+  }
 }
 const promptTargetId = ref<string | null>(null)
 const promptTargetLabel = computed(() => {
@@ -218,6 +285,8 @@ const orchestratorJobs = ref<Job[]>([])
 const isStartJobsOpen = ref(false)
 const applyOrchestrator = (state: OrchestratorState): void => {
   orchestratorJobs.value = state.jobs
+  dispatcherId.value = state.dispatcherSessionId
+  isCoordinatorOn.value = state.isCoordinatorOn
 }
 let stopOrchestrator: (() => void) | null = null
 const counts = computed<Record<DashboardPage, number>>(() => ({
@@ -295,7 +364,7 @@ const selectPage = (next: DashboardPage): void => {
 const selectTicket = (key: string): void => {
   selectedKey.value = key
 }
-const selectMr = (key: string): void => openMr(key)
+const selectMr = (key: string): void => openMr(key, null, true)
 const focusedTerminalSurface = (): ActivitySurface => {
   const term = document.activeElement?.closest<HTMLElement>('[data-activity-ticket]')
   return term ? { kind: 'session', ticket: term.dataset.activityTicket || null } : null
@@ -446,16 +515,28 @@ onBeforeUnmount(() => {
       <p>Pick a session on the left to see the agents it dispatched, what each one is doing and its full run.</p>
     </div>
     <KeepAlive :max="11">
-      <OrchestratorView
+      <CoordinatorView
         v-if="page === 'today'"
         key="command-panel"
         :tickets="myTasks.tickets"
         :mrs="myMrs.items"
         :my-name="myMrs.myName ?? null"
-        :sessions="sessions"
+        :sessions="panelSessionList"
+        :jobs="orchestratorJobs"
+        :is-coordinator-on="isCoordinatorOn"
+        :dispatcher-session="dispatcherSession"
+        :dispatcher-id="dispatcherId"
+        :dispatcher-error="dispatcherError"
+        :is-dispatcher-starting="isDispatcherStarting"
+        :dispatcher-cards="dispatcherCards"
+        :focus-request="coordinatorFocus"
         @open="openJob"
         @open-task="openSessionTask"
         @full-screen="setPanelFullScreen"
+        @dispatcher="toggleDispatcher"
+        @open-mr="openMr"
+        @open-row="openInboxRow"
+        @coordinator="switchCoordinator"
       />
       <MrView
         v-else-if="isMrPage && selectedMr"
@@ -497,7 +578,30 @@ onBeforeUnmount(() => {
 
     <InboxPopup v-if="isInboxOpen" :rows="liveRows" :order="inboxOrder" @open="openInboxRow" @close="isInboxOpen = false" @order="setInboxOrder" />
     <PromptSearch v-if="isPromptSearchOpen" :session-id="promptTargetId" :target-label="promptTargetLabel" @close="isPromptSearchOpen = false" />
-    <StatusBar v-show="!isPanelFullScreen" :sessions="sessions" :servers="servers" :my-tasks="myTasks" :my-mrs="myMrs" @open="openPage" />
+    <DispatcherOverlay
+      v-if="isDispatcherOpen"
+      :session="dispatcherSession"
+      :error="dispatcherError"
+      :is-starting="isDispatcherStarting"
+      :rows="dispatcherCards"
+      :is-off="!isCoordinatorOn"
+      @close="isDispatcherOpen = false"
+      @open="openInboxRow"
+      @turn-on="turnCoordinatorOn"
+    />
+    <ServerRequests />
+    <StatusBar
+      v-show="!isPanelFullScreen"
+      :sessions="sessions"
+      :servers="servers"
+      :my-tasks="myTasks"
+      :my-mrs="myMrs"
+      :is-panel-page="page === 'today'"
+      :is-dispatcher-open="isDispatcherOpen"
+      :dispatcher-count="dispatcherCount"
+      @open="openPage"
+      @dispatcher="toggleDispatcher"
+    />
     <div v-if="isSettingsOpen" class="scrim" @click="isSettingsOpen = false" />
     <aside v-if="isSettingsOpen" class="drawer">
       <header class="dhead">

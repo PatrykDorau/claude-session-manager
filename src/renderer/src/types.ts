@@ -83,6 +83,27 @@ export interface JiraTicket {
 
 export type TerminalMode = 'attach' | 'resume' | 'external' | 'elsewhere'
 
+export interface PromptOption {
+  key: string
+  label: string
+  description: string
+}
+
+export interface PromptQuestion {
+  question: string
+  header: string
+  isMultiSelect: boolean
+  options: PromptOption[]
+}
+
+export interface PendingPrompt {
+  toolUseId: string
+  tool: string
+  isOpaque: boolean
+  text: string
+  questions: PromptQuestion[]
+}
+
 export interface PendingTool {
   name: string
   input: string
@@ -133,6 +154,7 @@ export interface MrItem {
   openThreads: number
   waitingThreads: number | null
   othersNotes: number | null
+  replyToMeId: number | null
   approvals: number
   isApprovedByMe: boolean
   isDraft: boolean
@@ -217,6 +239,18 @@ export interface WorktreeRow {
   sessionCount: number
   isLive: boolean
   isDirty: boolean
+}
+
+export type WorktreeMrState = 'merged' | 'opened' | 'closed' | 'none'
+
+export type WorktreeEntry = Omit<WorktreeRow, 'isDirty'>
+
+export interface WorktreeStatus {
+  uncommitted: number | null
+  unpushed: number | null
+  mrState: WorktreeMrState | null
+  jiraStatus: string | null
+  isFinished: boolean
 }
 
 export interface VscodeProfile {
@@ -403,6 +437,7 @@ export interface MrNote {
   body: string
   createdAt: string
   isMine: boolean
+  isBot: boolean
 }
 
 export interface MrSnippet {
@@ -449,6 +484,7 @@ export interface MrStatus {
   approvals: MrApprovals | null
   discussions: MrDiscussion[] | null
   drafts: MrDraftNote[] | null
+  commits: number | null
   diffRefs: MrDiffRefs | null
   problem: string | null
 }
@@ -603,7 +639,17 @@ export type FlowRole = { stage: string; who: string; model: string; isMain: bool
 export type FlowStage = { n: number; title: string; isGated: boolean; roles: FlowRole[] }
 export type FlowAgent = { name: string; model: string; description: string }
 export type FlowBooster = { id: string; name: string; detail: string }
-export type FlowSkill = { stages: FlowStage[]; sizes: string[][]; risk: string[]; error: string | null }
+export type FlowSize = 'S' | 'M' | 'L'
+export type FlowMapStep = {
+  n: number
+  name: string
+  sizes: FlowSize[]
+  isHighRiskOnlyForM: boolean
+  isGated: boolean
+  summary: string
+  uses: string[]
+}
+export type FlowSkill = { stages: FlowStage[]; steps: FlowMapStep[]; sizes: string[][]; risk: string[]; error: string | null }
 export type FlowTicket = {
   key: string
   n: number | null
@@ -663,3 +709,10 @@ export interface CatalogRead {
   body: string
   siblings: string[]
 }
+
+export interface ReleaseMr { iid: number; projectId: number; state: 'opened' | 'merged'; title: string; url: string; targetBranch: string; mergeSha: string | null; mergedAt: string | null }
+export interface ReleaseDeploy { environment: string; status: string }
+export interface ReleaseCheck { mr: ReleaseMr; pipeline: { id: number; status: string } | null; pipelineError?: string | null; deploys: ReleaseDeploy[] | null }
+export type ReleaseStage = 'ready' | 'waiting' | 'unfinished'
+export interface ReleaseRow { key: string; summary: string; status: string; stage: ReleaseStage; blockers: string[]; checks: ReleaseCheck[]; hasTestCases: boolean }
+export interface ReleaseResult { key: string; error: string | null; done: string[] }

@@ -12,8 +12,10 @@ import { useManualOrder } from './useOrder'
 import { splitStarred, starredBlock, sortByStatus } from './order'
 import SessionBadge from './SessionBadge.vue'
 import SessionWorkList from './SessionWorkList.vue'
-import { sessionWorkRows, WITH_SESSION_FLAG } from './sessionwork'
+import ReleaseList from './ReleaseList.vue'
+import { mrListTarget, sessionWorkRows, WITH_SESSION_FLAG } from './sessionwork'
 import type { TaskRow } from '../taskview'
+import { isReplyUnseen, seenReplies } from './mrreplies'
 
 const props = defineProps<{
   rows: MrRow[]
@@ -33,7 +35,17 @@ const setWithSession = (next: boolean): void => {
   isWithSession.value = next
   writeSize(WITH_SESSION_FLAG, next)
 }
+const isReadyForTesting = ref(readFlag('dash.readyForTesting'))
+const setReadyForTesting = (next: boolean): void => {
+  isReadyForTesting.value = next
+  writeSize('dash.readyForTesting', next)
+}
 const workRows = computed(() => sessionWorkRows(props.tasks ?? [], props.rows, props.sessions ?? [], props.myName ?? null))
+const openWorkTicket = (key: string): void => {
+  const target = mrListTarget(workRows.value, key)
+  if (target.kind === 'mr') emit('select', target.key)
+  else emit('open-ticket', target.key)
+}
 
 const ERROR_HINT = {
   'no-token': 'Add a GitLab token in Settings to see your merge requests.',
@@ -51,6 +63,7 @@ const setMineMode = (next: boolean): void => {
 }
 const mineCount = computed(() => (props.myName ? props.rows.filter((r) => r.author === props.myName).length : 0))
 const isToAddress = (r: MrRow): boolean => r.openThreads > 0
+const isNewReply = (r: MrRow): boolean => isReplyUnseen(r.replyToMeId, seenReplies.value[r.key])
 const sessionOf = (r: MrRow): Session | undefined => {
   const list = props.sessions ?? []
   return props.myName && r.author === props.myName ? findMineSession(list, r) : findReviewSession(list, r.sessionId)
@@ -167,11 +180,13 @@ const updatedAgo = (row: MrRow): string => {
       <label title="Only merge requests with a Claude session active since midnight"><input :checked="isTodayOnly" type="checkbox" @change="setTodayOnly(($event.target as HTMLInputElement).checked)" />Today</label>
       <label title="Sort by session status: needs you, working, idle, then merge requests without a session"><input :checked="isStatusSort" type="checkbox" @change="setStatusSort(($event.target as HTMLInputElement).checked)" />By status</label>
       <label title="One list of tickets, your merge requests and other people's merge requests that have a running Claude session"><input :checked="isWithSession" type="checkbox" @change="setWithSession(($event.target as HTMLInputElement).checked)" />With session</label>
+      <label title="Your merged tickets waiting for internal release: pipeline, deploys and test cases, then moving them to Internal testing with the test cases as a comment"><input :checked="isReadyForTesting" type="checkbox" @change="setReadyForTesting(($event.target as HTMLInputElement).checked)" />Ready for testing</label>
       <button class="toggle" :class="{ on: isAllProjects }" @click="toggleAllProjects">
         {{ isAllProjects ? 'My projects' : 'All projects' }}
       </button>
     </div>
-    <SessionWorkList v-if="isWithSession" :rows="workRows" :selected-key="selectedKey" @select-ticket="emit('open-ticket', $event)" @select-mr="emit('select', $event)" />
+    <ReleaseList v-if="isReadyForTesting" :rows="tasks ?? []" @select="emit('open-ticket', $event)" />
+    <SessionWorkList v-else-if="isWithSession" :rows="workRows" :selected-key="selectedKey" @select-ticket="openWorkTicket" @select-mr="emit('select', $event)" />
     <template v-else>
 
     <div v-if="error" class="note">
@@ -212,6 +227,7 @@ const updatedAgo = (row: MrRow): string => {
       >
         <SessionBadge v-if="isLive(r)" :status="sessionOf(r)?.status ?? 'idle'" :model="sessionOf(r)?.model" :context-tokens="sessionOf(r)?.contextTokens" />
         <p class="summary"><span v-if="r.isDraft" class="draft">Draft</span>{{ r.title }}</p>
+        <div v-if="isNewReply(r)" class="attnrow newreply" title="Someone replied in a thread you wrote in and you have not opened it yet"><Icon name="message" :size="12" />New reply to you</div>
         <div v-if="isMineMode && isToAddress(r)" class="attnrow" :title="`${r.openThreads} unresolved ${r.openThreads === 1 ? 'thread' : 'threads'} to address`"><Icon name="message" :size="12" />{{ r.openThreads }}</div>
         <div class="meta">
           <PriorityIcon :name="r.priority" />
@@ -292,20 +308,44 @@ select:focus {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 10px;
+  gap: 6px;
   margin: 6px 4px 0;
   font-size: 12px;
   color: var(--text-3);
 }
 .filters label {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  white-space: nowrap;
+  background: var(--bg-2);
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
   cursor: pointer;
+  user-select: none;
+}
+.filters label:hover {
+  color: var(--text-2);
+  background: var(--bg-3);
+  border-color: var(--line-3);
+}
+.filters label:has(input:checked) {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.filters label:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 .filters input[type='checkbox'] {
+  position: absolute;
+  width: 0;
+  height: 0;
   margin: 0;
-  accent-color: var(--accent);
+  opacity: 0;
 }
 .toggle {
   margin-left: auto;
@@ -412,6 +452,11 @@ select:focus {
   color: var(--warn);
   background: var(--warn-soft);
   border-radius: 9px;
+}
+.attnrow.newreply {
+  margin-right: 6px;
+  color: var(--on-accent);
+  background: var(--accent);
 }
 .group {
   margin-top: 14px;
