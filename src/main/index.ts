@@ -31,6 +31,7 @@ import { pickPort, serverCommand, bashCandidates, isPortFree, DEFAULT_SERVER_COM
 import { stvOptions, webOptions, mergeEnvLocal, stvCommand, serverHost as serverHostName, chromeArgs, sideScreen, isChoiceMismatch, type StvChoice } from './serverprofile'
 import { createConnection } from 'node:net'
 import type { LocalHost, BranchChanges, ChangedFile, ExplainFile, ReviewDoc, ServerProfile, ServerSpec } from '../renderer/src/types'
+import { runningSessionIds, findCopies, isAgentRunning, agentOwner, resumeTarget } from './copies'
 import { terminalMode, attachArgs, attachStep, resumeBackgroundArgs, pasteInput, STOP_TURN, createOpenGuard, isHandedOff, type TerminalMode } from './terminal'
 import { readdir, readFile } from 'node:fs/promises'
 import { join as joinPath, dirname, basename } from 'node:path'
@@ -341,7 +342,10 @@ let attentionIcon: NativeImage | null = null
 let dirtyMap: Record<string, boolean> = {}
 let changeMap: Record<string, number> = {}
 let lastUsage: UsageResult | null = null
-let bgAgents = new Map<string, { status: string; name: string | null }>()
+let bgAgents = new Map<string, { status: string; name: string | null; attachId: string }>()
+let runningIds = new Set<string>()
+let copies = new Map<string, string>()
+const agentIdOf = (id: string): string => bgAgents.get(id)?.attachId ?? id
 let clearedIds = new Map<string, string>()
 let isAutoHandoffRunning = false
 let continuations: Continuations = { links: new Map(), seen: new Map(), active: new Map() }
@@ -499,8 +503,10 @@ function decorate(sessions: Session[]): Session[] {
 
 async function refreshRunning(): Promise<void> {
   const procs = await claudeProcesses()
-  continuations = findContinuations(procs, sessionFiles(), continuations)
+  runningIds = runningSessionIds(procs)
   const isKnownSession = (id: string): boolean => !!sessionById(id)
+  copies = findCopies(procs, isKnownSession)
+  continuations = findContinuations(procs, sessionFiles(), continuations, copies)
   const nextFollow = linksToKnown(throughCleared(continuations.links), isKnownSession)
   const fresh = [...nextFollow].filter(([from, to]) => followLinks.get(from) !== to)
   followLinks = nextFollow
@@ -516,13 +522,21 @@ async function refreshRunning(): Promise<void> {
 }
 
 async function refreshAgents(): Promise<void> {
+  await refreshRunning()
   const found = await listAgents()
   if (!found) return
-  const list = found.map((a) => ({ ...a, sessionId: clearedIds.get(a.sessionId) ?? a.sessionId }))
+  const list = found
+    .filter((a) => isAgentRunning(a, runningIds))
+    .map((a) => {
+      const attachId = clearedIds.get(a.sessionId) ?? a.sessionId
+      return { ...a, attachId, sessionId: agentOwner(attachId, copies, (x) => !!sessionById(x)) }
+    })
   liveAgentIds = new Set(list.map((a) => a.sessionId))
   agentStatus = new Map(list.map((a) => [a.sessionId, a.status]))
   bgAgents = new Map(
-    list.filter((a) => a.kind === 'background').map((a) => [a.sessionId, { status: a.status, name: a.name }])
+    list
+      .filter((a) => a.kind === 'background')
+      .map((a) => [a.sessionId, { status: a.status, name: a.name, attachId: a.attachId }])
   )
 }
 
@@ -1279,7 +1293,7 @@ async function probeEnv(): Promise<void> {
 function openSession(s: Session): void {
   if (!s?.id) return
   if (bgAgents.has(s.id)) {
-    void attachInVsCode(s.id, s.projectPath)
+    void attachInVsCode(agentIdOf(s.id), s.projectPath)
     return
   }
   try {
@@ -2993,7 +3007,7 @@ const checkIdleHosts = (): void => {
 const openGuard = createOpenGuard()
 const closeOwnTerminal = (id: string): void => {
   ptyHost.close(id)
-  cachedAttaches.delete(id.slice(0, 8))
+  cachedAttaches.delete(agentIdOf(id).slice(0, 8))
 }
 const closeOwnTerminals = (): void => ptyHost.ids().forEach(closeOwnTerminal)
 const detachTerminal = (id: string): void => {
@@ -3011,11 +3025,12 @@ const PROMPT_QUIET_MS = 1500
 const PROMPT_WAIT_MS = 20000
 
 const sessionById = (id: string): Session | undefined => lastSessions.find((s) => s.id === id)
+const isSessionKnown = (id: string): boolean => !!sessionById(id)
 
 const isAttachedElsewhere = async (id: string): Promise<boolean> => {
   if (ptyHost.isOpen(id)) return false
   if (isHandedOff(handedToVscode.get(id), Date.now())) return true
-  const checked = await isAttachedByCache(cachedAttaches, id.slice(0, 8), runningAttaches)
+  const checked = await isAttachedByCache(cachedAttaches, agentIdOf(id).slice(0, 8), runningAttaches)
   cachedAttaches = checked.attaches
   return checked.isAttached
 }
@@ -3056,14 +3071,25 @@ const openTerminalNow = async (
     const step = attachStep(ptyHost.isOpen(id), isKeepSize)
     if (step === 'resize') ptyHost.resize(id, cols, rows)
     if (step === 'spawn') {
-      ptyHost.open(id, exe, attachArgs(id), s.projectPath, cols, rows)
+      ptyHost.open(id, exe, attachArgs(agentIdOf(id)), s.projectPath, cols, rows)
       void refreshRunning()
       if (isKeepSize) sendToDashboard('pty-attached', id, cols, rows)
     }
     return { error: null }
   }
+  if (mode === 'resume' || (isAttachOnly && mode === 'external')) {
+    const procs = await claudeProcesses()
+    const target = resumeTarget(id, findCopies(procs, isSessionKnown), runningSessionIds(procs))
+    if (!isCurrent()) return CANCELLED
+    if (target.kind === 'attach') {
+      ptyHost.open(id, exe, attachArgs(target.attachId), s.projectPath, cols, rows)
+      void refreshAgents().then(rescanAndPush)
+      if (isKeepSize) sendToDashboard('pty-attached', id, cols, rows)
+      return { error: null }
+    }
+  }
   if (isAttachOnly) return { error: 'this session is not attachable' }
-  if (mode !== 'resume') return { error: mode === 'vscode' ? 'this session runs in a VS Code terminal' : 'this session is attached in VS Code' }
+  if (mode !== 'resume') return { error: mode === 'external' ? 'this session runs in another terminal' : 'this session is attached in VS Code' }
   const mcpConfig = s.ticket ? prepareTaskBrowser(s.ticket.toUpperCase(), s.projectPath) : null
   const out = await spawnBackground(exe, s.projectPath, taskMcpArgs(resumeBackgroundArgs(id, s.name ?? s.ticket), mcpConfig))
   const shortId = parseBgId(out)
@@ -3111,7 +3137,7 @@ const sendPrompt = (id: string, text: string): Promise<{ error: string | null }>
 
 const takeOver = async (id: string, cols: number, rows: number): Promise<{ error: string | null }> => {
   handedToVscode.delete(id)
-  const pid = (await runningAttaches()).get(id.slice(0, 8))
+  const pid = (await runningAttaches()).get(agentIdOf(id).slice(0, 8))
   if (pid) await killProcess(pid, true)
   await new Promise((r) => setTimeout(r, 500))
   return openTerminal(id, cols, rows)
@@ -3135,7 +3161,7 @@ const takeOverInteractive = async (id: string, cols: number, rows: number): Prom
   handedToVscode.delete(id)
   for (const launchId of launchIdsOf(id, activeLinks)) for (const pid of await runningResumePids(launchId)) await killProcess(pid, true)
   await new Promise((r) => setTimeout(r, 800))
-  await Promise.all([refreshRunning(), refreshAgents()])
+  await refreshAgents()
   await rescanAndPush()
   return openTerminal(id, cols, rows)
 }
@@ -3154,11 +3180,11 @@ const stopSession = async (id: string): Promise<{ error: string | null }> => {
   closeOwnTerminal(id)
   handedToVscode.delete(id)
   const exe = resolveClaudeExe()
-  if (exe && bgAgents.has(id)) await stopBackground(exe, id)
+  if (exe && bgAgents.has(id)) await stopBackground(exe, agentIdOf(id))
   await killSessions([id])
   for (const launchId of launchIdsOf(id, activeLinks)) for (const pid of await runningResumePids(launchId)) await killProcess(pid, true)
   await new Promise((r) => setTimeout(r, 800))
-  await Promise.all([refreshRunning(), refreshAgents()])
+  await refreshAgents()
   await rescanAndPush()
   const isStillRunning = (await Promise.all(launchIdsOf(id, activeLinks).map(runningResumePids))).some((pids) => pids.length)
   if (isOwnOpen) sendToDashboard('pty-detached', id)
@@ -3248,7 +3274,7 @@ const openTerminalInVscode = async (id: string): Promise<void> => {
   handedToVscode.set(id, Date.now())
   if (!s) return
   await new Promise((r) => setTimeout(r, 500))
-  if (bgAgents.has(id)) await attachInVsCode(id, s.projectPath)
+  if (bgAgents.has(id)) await attachInVsCode(agentIdOf(id), s.projectPath)
   else openSession(s)
 }
 
@@ -4360,7 +4386,7 @@ ${text.length > 600 ? `${text.slice(0, 600)}…` : text}` : line
   ipcMain.handle('session-close', (_e, id: string) => closeSessionTab(id))
   const onSessionSleep = (_e: Electron.IpcMainInvokeEvent, id: string): Promise<{ error: string | null }> => sleepSessionNow(id)
   ipcMain.handle('session-sleep', onSessionSleep)
-  ipcMain.handle('session-detail', (_e, id: string) => sessionDetail(id))
+  ipcMain.handle('session-detail', (_e, id: string) => ({ ...sessionDetail(id), agentId: agentIdOf(id) }))
   ipcMain.handle('inbox-item', (_e, id: string) => inboxItem(id))
   ipcMain.handle('inbox-answer', (_e, id: string, toolUseId: string, key: string) => answerInbox(id, toolUseId, key))
   ipcMain.on('inbox-dismiss', (_e, id: string) => dismissInbox(id))

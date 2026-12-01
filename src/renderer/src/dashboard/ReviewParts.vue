@@ -2,13 +2,23 @@
 import { computed, onMounted } from 'vue'
 import type { ReviewDoc } from '../types'
 import Icon from './Icon.vue'
-import { remarkedParts, setRemark, toggleReviewed, type PartProgress } from './reviewparts'
+import { entriesFor, partAnswer, remarkedParts, setRemark, toggleReviewed, type PartProgress, type RemarkEntry } from './reviewparts'
 
-const props = defineProps<{ doc: ReviewDoc; progress: PartProgress; isStale: boolean; staleReason: 'moved' | 'files' | null; isMrOfOther: boolean; current: number | null; isSending: boolean }>()
+const props = defineProps<{
+  doc: ReviewDoc
+  progress: PartProgress
+  isStale: boolean
+  staleReason: 'moved' | 'files' | null
+  isMrOfOther: boolean
+  current: number | null
+  isSending: boolean
+  history: RemarkEntry[]
+}>()
 const emit = defineEmits<{
   select: [index: number]
   update: [progress: PartProgress]
   send: []
+  copy: []
   rerun: []
 }>()
 
@@ -23,6 +33,11 @@ const reviewedCount = computed(() => props.progress.reviewed.filter((i) => i < t
 const isReviewed = (index: number): boolean => props.progress.reviewed.includes(index)
 const remarkCount = computed(() => remarkedParts(props.doc, props.progress).length)
 const remark = computed(() => props.progress.remarks[current.value] ?? '')
+const answered = computed(() => (part.value ? entriesFor(props.history, part.value.title) : []))
+const answerText = (entry: RemarkEntry, number: number): string => {
+  if (entry.answer) return partAnswer(entry.answer, number)
+  return entry.sessionId ? 'Waiting for the answer…' : 'Sent without a session; no answer to show'
+}
 const sendTitle = computed(() =>
   props.isMrOfOther
     ? 'Adds every remark as an unpublished draft note on the MR, at the first line of its part'
@@ -63,6 +78,14 @@ onMounted(() => {
           <input type="checkbox" :checked="isReviewed(current)" @change="flipReviewed" />Reviewed
         </label>
         <textarea class="remark" rows="3" :value="remark" placeholder="Remark on this part (optional)" @input="writeRemark" />
+        <details v-if="answered.length" class="answered">
+          <summary>Answered ({{ answered.length }})</summary>
+          <div v-for="a in answered" :key="a.entry.sentAt" class="entry">
+            <span class="when">{{ new Date(a.entry.sentAt).toLocaleString() }}</span>
+            <p class="mine">{{ a.part.text }}</p>
+            <p class="reply" :class="{ pending: !a.entry.answer }">{{ answerText(a.entry, a.part.number) }}</p>
+          </div>
+        </details>
         <div class="nav">
           <button class="rpbtn" :disabled="current === 0" @click="step(-1)"><Icon name="chevronRight" :size="13" class="flip" />Prev</button>
           <button class="rpbtn" :disabled="current >= total - 1" @click="step(1)">Next<Icon name="chevronRight" :size="13" /></button>
@@ -78,9 +101,12 @@ onMounted(() => {
           </button>
         </li>
       </ol>
-      <button class="send" :disabled="!remarkCount || isSending" :title="sendTitle" @click="emit('send')">
-        <Icon name="send" :size="13" />{{ isSending ? 'Sending remarks…' : `Send remarks (${remarkCount})` }}
-      </button>
+      <div class="actions">
+        <button class="send" :disabled="!remarkCount || isSending" :title="sendTitle" @click="emit('send')">
+          <Icon name="send" :size="13" />{{ isSending ? 'Sending remarks…' : `Send remarks (${remarkCount})` }}
+        </button>
+        <button class="rpbtn copy" :disabled="!remarkCount" title="Copies the remarks prompt to the clipboard" @click="emit('copy')">Copy</button>
+      </div>
     </template>
   </div>
 </template>
@@ -254,6 +280,47 @@ onMounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.answered summary {
+  font-size: 12px;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.entry {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 6px;
+  padding-left: 8px;
+  border-left: 2px solid var(--line-2);
+}
+.when {
+  font-size: 11px;
+  color: var(--text-4);
+}
+.mine,
+.reply {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  color: var(--text-2);
+}
+.mine {
+  color: var(--text);
+}
+.reply.pending {
+  color: var(--text-4);
+}
+.actions {
+  display: flex;
+  gap: 6px;
+}
+.actions .send {
+  flex: 1;
+}
+.copy {
+  height: 30px;
 }
 .send {
   display: flex;

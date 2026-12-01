@@ -80,6 +80,15 @@ describe('findContinuations', () => {
     const out = findContinuations([proc(`claude -p x --resume ${A} --fork-session`)], [file(B)], empty)
     expect([...out.links]).toEqual([])
   })
+
+  it('links an origin with several copies to the chosen copy', () => {
+    const copy = (id: string): string => `claude --session-id ${id} --fork-session --resume ${A}`
+    const procs = [proc(copy(B), 7), proc(copy(C), 8)]
+    const files = [file(B, 7), file(C, 8)]
+    expect(findContinuations(procs, files, empty, new Map([[A, B]])).links.get(A)).toBe(B)
+    expect(findContinuations(procs, [...files].reverse(), empty, new Map([[A, C]])).links.get(A)).toBe(C)
+    expect(findContinuations(procs, files, empty, new Map([[A, B]])).active.get(A)).toBe(B)
+  })
 })
 
 describe('carryOver', () => {

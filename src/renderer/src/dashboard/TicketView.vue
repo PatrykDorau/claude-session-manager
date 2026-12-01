@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, shallowRef, computed, watch, nextTick, onMounted, onBeforeUnmount, onActivated, onDeactivated } from 'vue'
-import { followId, followIds, isSuperseded, visibleTabs } from './follow'
+import { followId, followIds, isSuperseded, barTabs, roleHeadIds } from './follow'
 import { sessionRole, roleLabel, type SessionRole } from './tabs'
 import { findAddressSession } from './mrs'
 import { flashElement, type MrState } from './mrstate'
@@ -166,10 +166,14 @@ const STATUS_DOT: Record<string, string> = {
   closed: '#3a414c'
 }
 const tabSessions = computed(() => {
-  const shown = visibleTabs(allSessions.value, openedIds.value)
+  const shown = barTabs(allSessions.value, openedIds.value, roleOf)
   const fallback = defaultSession()
   return shown.length ? shown : fallback ? [fallback] : []
 })
+const headIds = computed(() => roleHeadIds(allSessions.value, roleOf))
+const olderSessions = computed(() =>
+  props.row.sessions.filter((s) => !tabSessions.value.some((t) => t.id === s.id)).sort((a, b) => b.lastActive - a.lastActive)
+)
 const sessionLabel = (s: Session): string => roleLabel(roleOf(s), s, props.row.key)
 const implementingSessionId = computed(
   () => props.row.sessions.find((s) => roleOf(s) === 'main')?.id ?? session.value?.id ?? null
@@ -313,27 +317,28 @@ const askClaude = (text: string): void => {
   showClaude()
   activeTerminal()?.paste(text)
 }
-const sendToMainSession = (text: string): boolean => {
+const sendToMainSession = (text: string): string | null => {
   const id = implementingSessionId.value
   const terminal = id && modes.value[id] === 'attach' ? terminals.get(id) : undefined
-  if (!id || !terminal) return false
+  if (!id || !terminal) return null
   pick(id)
   showClaude()
   terminal.paste(text)
-  return true
+  return id
 }
-const askReviewSession = async (text: string): Promise<boolean> => {
+const followSession = (id: string): string => followId(allSessions.value, id) ?? id
+const askReviewSession = async (text: string): Promise<string | null> => {
   const found = allSessions.value.filter((s) => roleOf(s) === 'review' && !isSuperseded(allSessions.value, s)).sort((a, b) => b.lastActive - a.lastActive)[0]
-  if (!found) return false
+  if (!found) return null
   pick(found.id)
   showClaude()
   await nextTick()
   const terminal = terminals.get(found.id)
-  if (!terminal) return false
-  if (modes.value[found.id] !== 'attach' && !(await terminal.takeOver())) return false
+  if (!terminal) return null
+  if (modes.value[found.id] !== 'attach' && !(await terminal.takeOver())) return null
   terminal.paste(text)
   setTimeout(() => window.api.writeTerminal(found.id, '\r'), 150)
-  return true
+  return found.id
 }
 const mrState = shallowRef<MrState | null>(null)
 const mrStateId = ref(0)
@@ -576,6 +581,7 @@ onBeforeUnmount(() => {
           :review="mrState?.runReview"
           :send-to-session="sendToMainSession"
           :ask-review="askReviewSession"
+          :follow-session="followSession"
           @ask="askClaude"
           @explain="explainInSession"
           @version="onVersion"
@@ -596,11 +602,11 @@ onBeforeUnmount(() => {
               <span v-if="closingIds.includes(s.id)" class="spin" />
               <Icon v-else-if="roleOf(s) === 'explain'" name="sparkles" :size="13" />
               <i v-else :style="{ background: STATUS_DOT[s.status] ?? '#666d78' }" />{{ closingIds.includes(s.id) ? 'Closing…' : sessionLabel(s) }}
-              <span v-if="!closingIds.includes(s.id)" class="x" role="button" :title="s.isLive ? 'Close this session (stops the Claude process)' : 'Hide this tab'" @click.stop="closeTab(s)">×</span>
+              <span v-if="!closingIds.includes(s.id) && (s.isLive || !headIds.includes(s.id))" class="x" role="button" :title="s.isLive ? 'Close this session (stops the Claude process)' : 'Hide this tab'" @click.stop="closeTab(s)">×</span>
             </button>
-            <select v-if="row.sessions.length > tabSessions.length" class="older" :value="''" @change="pickFromSelect">
+            <select v-if="olderSessions.length" class="older" :value="''" @change="pickFromSelect">
               <option value="" disabled>Older sessions…</option>
-              <option v-for="s in row.sessions" :key="s.id" :value="s.id">{{ s.name ?? s.projectName }} · {{ ago(s.lastActive) }}</option>
+              <option v-for="s in olderSessions" :key="s.id" :value="s.id">{{ s.name ?? s.projectName }} · {{ ago(s.lastActive) }}</option>
             </select>
           </div>
           <button class="stop" :disabled="mode !== 'attach'" title="Interrupt Claude's current turn (Esc)" @click="stopTurn"><Icon name="stop" :size="12" />Stop</button>

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { followId, followIds, isSuperseded, visibleTabs } from '../src/renderer/src/dashboard/follow'
+import { followId, followIds, isSuperseded, barTabs, roleHeadIds } from '../src/renderer/src/dashboard/follow'
 import type { Session } from '../src/renderer/src/types'
 
 const s = (id: string, continuedAs: string | null = null): Session => ({ id, continuedAs }) as Session
@@ -28,19 +28,54 @@ describe('followId', () => {
   })
 })
 
-const live = (id: string, continuedAs: string | null = null): Session => ({ id, continuedAs, isLive: true }) as Session
+type Spec = { id: string; name: string; lastActive: number; isLive?: boolean; continuedAs?: string | null }
+const make = ({ id, name, lastActive, isLive = false, continuedAs = null }: Spec): Session =>
+  ({ id, name, lastActive, isLive, continuedAs }) as Session
+const roleOf = (x: Session): string => (/-cr$/.test(x.name ?? '') ? 'cr' : 'main')
+const ids = (list: Session[]): string[] => list.map((x) => x.id)
 
-describe('visibleTabs', () => {
-  const chain = [live('a', 'b'), live('b', 'c'), live('c')]
+describe('barTabs', () => {
+  const m1 = make({ id: 'm1', name: 'K a', lastActive: 100 })
+  const m2 = make({ id: 'm2', name: 'K b', lastActive: 300 })
+  const c1 = make({ id: 'c1', name: 'K-cr', lastActive: 200 })
 
-  it('hides sessions that were continued', () => {
-    expect(visibleTabs(chain, []).map((x) => x.id)).toEqual(['c'])
+  it('keeps the newest session of each role, newest first', () => {
+    expect(ids(barTabs([m1, m2, c1], [], roleOf))).toEqual(['m2', 'c1'])
   })
 
-  it('keeps a superseded session the user opened', () => {
-    expect(visibleTabs(chain, ['a']).map((x) => x.id)).toEqual(['a', 'c'])
+  it('adds opened sessions and sorts them in', () => {
+    expect(ids(barTabs([m1, m2, c1], ['m1'], roleOf))).toEqual(['m2', 'c1', 'm1'])
   })
 
+  it('adds live sessions', () => {
+    const live1 = make({ id: 'm1', name: 'K a', lastActive: 100, isLive: true })
+    expect(ids(barTabs([live1, m2], [], roleOf))).toEqual(['m2', 'm1'])
+  })
+
+  it('skips superseded sessions when picking the newest of a role', () => {
+    const cleared = make({ id: 'm2', name: 'K b', lastActive: 300, continuedAs: 'm3' })
+    const m3 = make({ id: 'm3', name: 'K c', lastActive: 50 })
+    expect(ids(barTabs([m1, c1, cleared, m3], [], roleOf))).toEqual(['c1', 'm1'])
+  })
+
+  it('shows only the newest main when there is no cr session', () => {
+    expect(ids(barTabs([m1, m2], [], roleOf))).toEqual(['m2'])
+  })
+})
+
+describe('roleHeadIds', () => {
+  it('returns the newest session id of each role', () => {
+    const list = [make({ id: 'm1', name: 'K a', lastActive: 100 }), make({ id: 'm2', name: 'K b', lastActive: 300 }), make({ id: 'c1', name: 'K-cr', lastActive: 200 })]
+    expect(roleHeadIds(list, roleOf).sort()).toEqual(['c1', 'm2'])
+  })
+
+  it('excludes superseded sessions', () => {
+    const list = [make({ id: 'm1', name: 'K a', lastActive: 100 }), make({ id: 'm2', name: 'K b', lastActive: 300, continuedAs: 'm3' }), make({ id: 'm3', name: 'K c', lastActive: 50 })]
+    expect(roleHeadIds(list, roleOf)).toEqual(['m1'])
+  })
+})
+
+describe('isSuperseded', () => {
   it('does not treat a missing follow target as superseded', () => {
     expect(isSuperseded(sessions, sessions[3])).toBe(false)
     expect(isSuperseded(sessions, sessions[0])).toBe(true)

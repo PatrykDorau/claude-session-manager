@@ -81,7 +81,7 @@ export interface JiraTicket {
   type?: string
 }
 
-export type TerminalMode = 'attach' | 'resume' | 'vscode' | 'elsewhere'
+export type TerminalMode = 'attach' | 'resume' | 'external' | 'elsewhere'
 
 export interface PendingTool {
   name: string
@@ -104,6 +104,7 @@ export interface InboxItem {
 export interface SessionDetail {
   turns: number
   messages: { role: 'user' | 'assistant'; text: string }[]
+  agentId: string
 }
 
 export interface QuickAction {

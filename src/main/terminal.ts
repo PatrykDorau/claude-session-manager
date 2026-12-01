@@ -1,4 +1,4 @@
-export type TerminalMode = 'attach' | 'resume' | 'vscode' | 'elsewhere'
+export type TerminalMode = 'attach' | 'resume' | 'external' | 'elsewhere'
 
 export const terminalMode = (s: {
   isBackground: boolean
@@ -6,7 +6,7 @@ export const terminalMode = (s: {
   isAttachedElsewhere: boolean
 }): TerminalMode => {
   if (s.isBackground) return s.isAttachedElsewhere ? 'elsewhere' : 'attach'
-  return s.isLive ? 'vscode' : 'resume'
+  return s.isLive ? 'external' : 'resume'
 }
 
 export const attachArgs = (sessionId: string): string[] => ['attach', sessionId.slice(0, 8)]
