@@ -39,6 +39,7 @@ import type {
 } from '../renderer/src/types'
 import type { DayResult } from '../main/timesheet'
 import type { Routine, NewRoutine } from '../main/routines'
+import type { SysStats } from '../main/sysstats'
 
 // Custom APIs for renderer
 const api = {
@@ -89,6 +90,16 @@ const api = {
     ipcRenderer.on('my-tasks', (_e, result) => cb(result))
   },
   getMyTasks: (): MyTasks => ipcRenderer.sendSync('get-my-tasks'),
+  isChangesReady: (): boolean => ipcRenderer.sendSync('get-changes-ready'),
+  onChangesReady: (cb: () => void): void => {
+    ipcRenderer.on('changes-ready', () => cb())
+  },
+  getSysStats: (): SysStats | null => ipcRenderer.sendSync('get-sys-stats'),
+  onSysStats: (cb: (stats: SysStats) => void): (() => void) => {
+    const onStats = (_e: unknown, stats: SysStats): void => cb(stats)
+    ipcRenderer.on('sys-stats', onStats)
+    return () => ipcRenderer.removeListener('sys-stats', onStats)
+  },
   startTask: (
     key: string,
     title: string,

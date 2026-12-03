@@ -28,6 +28,7 @@ import type {
 } from '../renderer/src/types'
 import type { DayResult } from '../main/timesheet'
 import type { Routine, NewRoutine } from '../main/routines'
+import type { SysStats } from '../main/sysstats'
 
 declare global {
   interface Window {
@@ -52,6 +53,10 @@ declare global {
       worktreeStatus: (path: string) => Promise<WorktreeStatus>
       onMyTasks: (cb: (result: MyTasks) => void) => void
       getMyTasks: () => MyTasks
+      isChangesReady: () => boolean
+      onChangesReady: (cb: () => void) => void
+      getSysStats: () => SysStats | null
+      onSysStats: (cb: (stats: SysStats) => void) => () => void
       startTask: (
         key: string,
         title: string,

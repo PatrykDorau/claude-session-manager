@@ -172,6 +172,7 @@ import { listAgentGroups, readAgentRun } from './agents'
 import { startBridge, ticketFromPath } from './bridge'
 import { idleHosts } from './hostidle'
 import { dirtyTargets, mergeDirty, isAttachedByCache } from './dirty'
+import { watchSysStats, type SysStats } from './sysstats'
 import { playwrightCliPath, pickChromePort, taskChromeProfile, writeTaskMcp, seedProfile, writeTaskMcpFile, taskMcpArgs } from './taskbrowser'
 import { writeSessionSettings, sessionSettingsArgs } from './sessionsettings'
 import {
@@ -376,6 +377,17 @@ let cachedAttaches = new Map<string, number>()
 const sleepingSessions = new Map<string, number>()
 let attentionIcon: NativeImage | null = null
 let dirtyMap: Record<string, boolean> = {}
+let sysStats: SysStats | null = null
+let stopSysStats: (() => void) | null = null
+const pushSysStats = (stats: SysStats): void => {
+  sysStats = stats
+  sendAll('sys-stats', stats)
+}
+let isChangesReady = false
+const markChangesReady = (): void => {
+  isChangesReady = true
+  sendAll('changes-ready')
+}
 let changeMap: Record<string, number> = {}
 let lastUsage: UsageResult | null = null
 let bgAgents = new Map<string, { status: string; name: string | null; attachId: string }>()
@@ -579,7 +591,7 @@ async function refreshAgents(): Promise<void> {
 
 async function refreshDirty(): Promise<void> {
   const isWanted = (s: Session): boolean =>
-    !!s.projectPath && (s.isLive || (!!s.ticket && appState.watchedTickets.includes(s.ticket)))
+    !!s.projectPath && (s.isLive || !!s.ticket)
   const folderKeyOf = (s: Session): string => normalizePath(s.projectPath)
   const wanted = new Set(lastSessions.filter(isWanted).map(folderKeyOf))
   const entries = dirtyTargets([...knownFolders.entries()], wanted, existsSync)
@@ -4309,7 +4321,7 @@ function wireSessions(win: BrowserWindow): void {
     void probeEnv()
     resetSentSessions()
     await rescanAndPush()
-    void refreshDirty().then(pushSessions)
+    void refreshDirty().then(pushSessions).then(markChangesReady)
     pumpQueue()
     void pushUsage()
     void refreshFinishSignals()
@@ -4330,6 +4342,7 @@ function wireSessions(win: BrowserWindow): void {
   setInterval(refreshMyTasks, 120000)
   void refreshMyMrs()
   setInterval(refreshMyMrs, 120000)
+  stopSysStats ??= watchSysStats(pushSysStats, 2000)
 }
 
 function buildTray(win: BrowserWindow): void {
@@ -5203,6 +5216,12 @@ ${text.length > 600 ? `${text.slice(0, 600)}…` : text}` : line
   ipcMain.on('get-my-tasks', (e) => {
     e.returnValue = { ...myTasks, syncedAt: tasksSyncedAt }
   })
+  ipcMain.on('get-changes-ready', (e) => {
+    e.returnValue = isChangesReady
+  })
+  ipcMain.on('get-sys-stats', (e) => {
+    e.returnValue = sysStats
+  })
   ipcMain.on('vscode-layout-status', (e) => {
     e.returnValue = usedProfiles()
   })
@@ -5322,4 +5341,5 @@ app.on('before-quit', () => {
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll()
+  stopSysStats?.()
 })
