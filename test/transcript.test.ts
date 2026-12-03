@@ -4,6 +4,11 @@ import { join } from 'node:path'
 import { parseTranscriptHead, parseTail, countTurns, lastMessages, createDetailCache, pendingRawInput, pendingPrompt } from '../src/main/transcript'
 
 describe('parseTranscriptHead', () => {
+  it('marks a transcript that /clear started', () => {
+    const lines = [JSON.stringify({ parentUuid: null, cwd: 'C:/x', attachment: { type: 'hook_success', hookName: 'SessionStart:clear' } })]
+    expect(parseTranscriptHead(lines).isClearStart).toBe(true)
+    expect(parseTranscriptHead([JSON.stringify({ cwd: 'C:/x', attachment: { hookName: 'SessionStart:startup' } })]).isClearStart).toBeUndefined()
+  })
   it('keeps the first custom title so an explain session stays named after a restart', () => {
     const lines = [
       JSON.stringify({ type: 'custom-title', customTitle: 'SOFRMPT-1 explain', sessionId: 's' }),

@@ -96,6 +96,7 @@ const stateClassOf = (step: BarStep): string => stageState(step).replace(' ', '-
 
 <style scoped>
 .bar {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -110,6 +111,10 @@ const stateClassOf = (step: BarStep): string => stageState(step).replace(' ', '-
 .bar:focus-visible {
   border-color: var(--line-2);
   outline: none;
+}
+.bar:hover,
+.bar:focus-within {
+  z-index: 10;
 }
 .bar.working {
   border-left: 3px solid var(--info);

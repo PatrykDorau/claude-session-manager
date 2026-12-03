@@ -6,6 +6,7 @@ interface Head {
   gitBranch: string | null
   firstPrompt: string | null
   title?: string | null
+  isClearStart?: boolean
 }
 
 const NOT_PROMPT = /^<(local-command-caveat|system-reminder|local-command-stdout)>/
@@ -216,6 +217,7 @@ export function parseTranscriptHead(lines: string[]): Head {
     if (head.cwd == null && typeof o.cwd === 'string') head.cwd = o.cwd
     if (head.gitBranch == null && typeof o.gitBranch === 'string') head.gitBranch = o.gitBranch
     if (head.title == null && o.type === 'custom-title' && typeof o.customTitle === 'string') head.title = o.customTitle
+    if (o.attachment?.hookName === 'SessionStart:clear') head.isClearStart = true
     if (head.firstPrompt != null) continue
     head.firstPrompt = realPrompt(o)
   }

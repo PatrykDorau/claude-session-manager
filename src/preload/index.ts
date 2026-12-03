@@ -38,6 +38,7 @@ import type {
   WorktreeStatus
 } from '../renderer/src/types'
 import type { DayResult } from '../main/timesheet'
+import type { Routine, NewRoutine } from '../main/routines'
 
 // Custom APIs for renderer
 const api = {
@@ -96,6 +97,9 @@ const api = {
   ): Promise<{ error: string | null; sessionId?: string }> => ipcRenderer.invoke('start-task', key, title, repo, mode),
   startFreeSession: (folder: string, prompt: string, name: string): Promise<{ error: string | null; sessionId?: string }> =>
     ipcRenderer.invoke('start-free-session', folder, prompt, name),
+  listRoutines: (): Promise<{ error: string | null; routines: Routine[] }> => ipcRenderer.invoke('routines-list'),
+  createRoutine: (routine: NewRoutine): Promise<{ error: string | null; sessionId?: string }> => ipcRenderer.invoke('routine-create', routine),
+  setRoutineEnabled: (id: string, isEnabled: boolean): Promise<{ error: string | null; sessionId?: string }> => ipcRenderer.invoke('routine-set-enabled', id, isEnabled),
   openTaskCode: (key: string): void => {
     ipcRenderer.send('open-task-code', key)
   },

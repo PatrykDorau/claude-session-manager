@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { ideDir, projectsDir, needsInputDir, activeDir, doneDir, jobsDir } from './paths'
 import { parseLockFile } from './lock'
 import { parseTranscriptHead, parseTail } from './transcript'
-import { mergeClearedSessions, parseClearLink, type RawSession } from './aggregate'
+import { mergeClearedSessions, parseClearLink, followClears, type RawSession } from './aggregate'
 import { createStageScanner } from './stages'
 import { createFileCache } from './filecache'
 import type { Stage } from '../renderer/src/types'
@@ -16,8 +16,7 @@ export interface ScanResult {
   cleared: Map<string, string>
 }
 
-export const readClearLinks = async (): Promise<Map<string, string>> => {
-  const jobs = await readdir(jobsDir()).catch(() => [] as string[])
+export const readClearLinks = async (jobs: string[]): Promise<Map<string, string>> => {
   const links = await Promise.all(jobs.map((job) => readFile(join(jobsDir(), job, 'state.json'), 'utf8').then(parseClearLink, () => null)))
   return new Map(links.filter((link): link is [string, string] => link !== null))
 }
@@ -155,6 +154,8 @@ export async function scanRaw(): Promise<ScanResult> {
         gitBranch: head.gitBranch ?? tail.gitBranch,
         firstPrompt: head.firstPrompt,
         title: head.title ?? null,
+        isClearStart: head.isClearStart ?? false,
+        bornAtMs: st.birthtimeMs,
         mtimeMs: st.mtimeMs,
         needsInput: (needsInput.get(id) ?? -1) >= st.mtimeMs || tail.isQuestion,
         needsInputMtimeMs: needsInput.get(id) ?? null,
@@ -168,6 +169,7 @@ export async function scanRaw(): Promise<ScanResult> {
     }
   }
   transcriptCache.prune(seen)
-  const cleared = await readClearLinks()
+  const jobs = await readdir(jobsDir()).catch(() => [] as string[])
+  const cleared = followClears(raw, await readClearLinks(jobs), new Set(jobs))
   return { raw: mergeClearedSessions(raw, cleared), lockedFolders: folders, cleared }
 }

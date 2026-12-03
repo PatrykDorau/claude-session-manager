@@ -41,7 +41,8 @@ import { homedir } from 'node:os'
 import { release } from 'node:os'
 import { scanRaw, type ScanResult } from './scanner'
 import { isSameSessions } from './filecache'
-import { buildSessions, markMissingFolders, type RawSession } from './aggregate'
+import { buildSessions, markMissingFolders, currentTranscriptId, type RawSession } from './aggregate'
+import { routineArgs, routineChangeArgs, LIST_PROMPT, parseRunResult, parseRoutines, createPrompt, setEnabledPrompt, type Routine, type NewRoutine } from './routines'
 import { pruneSlept, sessionsToSleep, sleepSession, sleptAtOf, type SleepCandidate } from './sleep'
 import { normalizePath } from './lock'
 import {
@@ -1205,7 +1206,23 @@ const linkNodeModules = (worktree: string, repo: string): void => {
   }
 }
 
-const spawnBackground = (exe: string, cwd: string, args: string[], isOrchestrated = false): Promise<string> =>
+const SPAWN_RETRY_MS = 3000
+
+const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+
+const spawnBackground = async (exe: string, cwd: string, args: string[], isOrchestrated = false): Promise<string> => {
+  try {
+    return await spawnBackgroundOnce(exe, cwd, args, isOrchestrated)
+  } catch {
+    claudeExe = null
+    await new Promise((r) => setTimeout(r, SPAWN_RETRY_MS))
+    const retryExe = resolveClaudeExe()
+    if (!retryExe) return 'claude.exe not found'
+    return spawnBackgroundOnce(retryExe, cwd, args, isOrchestrated).catch(messageOf)
+  }
+}
+
+const spawnBackgroundOnce = (exe: string, cwd: string, args: string[], isOrchestrated: boolean): Promise<string> =>
   new Promise((resolve) => {
     let out = ''
     const env = { ...process.env }
@@ -1350,11 +1367,14 @@ const startTask = async (
   }
 }
 
-const startFreeSession = async (folder: string, prompt: string, name: string): Promise<{ error: string | null; sessionId?: string }> => {
+const startFreeSession = (folder: string, prompt: string, name: string): Promise<{ error: string | null; sessionId?: string }> =>
+  startBackgroundIn(folder, freeSessionArgs(prompt, name))
+
+const startBackgroundIn = async (folder: string, args: string[]): Promise<{ error: string | null; sessionId?: string }> => {
   const exe = resolveClaudeExe()
   if (!exe) return { error: 'claude.exe not found' }
   if (!existsSync(folder)) return { error: `${folder} does not exist` }
-  const out = await spawnBackground(exe, folder, freeSessionArgs(prompt, name))
+  const out = await spawnBackground(exe, folder, args)
   const shortId = parseBgId(out)
   if (!shortId) return { error: out.trim().split(/\r?\n/).pop() || 'claude did not start' }
   const id = (await waitForSessionId(shortId, 20000)) ?? shortId
@@ -1362,6 +1382,39 @@ const startFreeSession = async (folder: string, prompt: string, name: string): P
   void rescanAndPush()
   return { error: null, sessionId: id }
 }
+
+const ROUTINE_TIMEOUT_MS = 120000
+
+const runRoutineSession = (prompt: string): Promise<{ result: string; isError: boolean }> =>
+  new Promise((resolve) => {
+    const exe = resolveClaudeExe()
+    if (!exe) return resolve({ result: 'claude.exe not found', isError: true })
+    let out = ''
+    const p = spawn(exe, routineArgs(prompt), { cwd: homedir(), shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const timer = setTimeout(() => p.kill(), ROUTINE_TIMEOUT_MS)
+    const collect = (d: Buffer): void => {
+      out += d.toString()
+    }
+    p.stdout?.on('data', collect)
+    p.stderr?.on('data', collect)
+    p.on('error', (e) => {
+      clearTimeout(timer)
+      resolve({ result: e.message, isError: true })
+    })
+    p.on('close', () => {
+      clearTimeout(timer)
+      resolve(parseRunResult(out))
+    })
+  })
+
+const listRoutines = async (): Promise<{ error: string | null; routines: Routine[] }> => {
+  const run = await runRoutineSession(LIST_PROMPT)
+  const routines = run.isError ? null : parseRoutines(run.result)
+  return routines ? { error: null, routines } : { error: run.result || 'the routine list could not be read', routines: [] }
+}
+
+const changeRoutine = (prompt: string): Promise<{ error: string | null; sessionId?: string }> =>
+  startBackgroundIn(joinPath(homedir(), '.claude'), routineChangeArgs(prompt))
 
 const openTaskCode = (key: string): void => {
   const repo = appState.repoByPrefix[ticketPrefix(key)]
@@ -1490,9 +1543,10 @@ const readTailLines = (file: string): string[] => {
 }
 
 const transcriptFile = (id: string): string | null => {
+  const fileId = currentTranscriptId(id, clearedIds)
   try {
     for (const p of readdirSync(projectsDir())) {
-      const f = joinPath(projectsDir(), p, `${id}.jsonl`)
+      const f = joinPath(projectsDir(), p, `${fileId}.jsonl`)
       if (existsSync(f)) return f
     }
   } catch {
@@ -3557,7 +3611,11 @@ const restoreWorktree = async (id: string): Promise<{ error: string | null }> =>
 }
 
 const openTerminal = (id: string, cols: number, rows: number, options: OpenOptions = {}): Promise<OpenResult> => {
-  const openNow = (isCurrent: () => boolean): Promise<OpenResult> => openTerminalNow(id, cols, rows, isCurrent, options)
+  const toOpenError = (e: unknown): OpenResult => {
+    claudeExe = null
+    return { error: messageOf(e) }
+  }
+  const openNow = (isCurrent: () => boolean): Promise<OpenResult> => openTerminalNow(id, cols, rows, isCurrent, options).catch(toOpenError)
   return openGuard.run(id, openNow)
 }
 
@@ -5106,6 +5164,9 @@ ${text.length > 600 ? `${text.slice(0, 600)}…` : text}` : line
       startTask(key, title, repo, mode)
   )
   ipcMain.handle('start-free-session', (_e, folder: string, prompt: string, name: string) => startFreeSession(folder, prompt, name))
+  ipcMain.handle('routines-list', () => listRoutines())
+  ipcMain.handle('routine-create', (_e, routine: NewRoutine) => changeRoutine(createPrompt(routine)))
+  ipcMain.handle('routine-set-enabled', (_e, id: string, isEnabled: boolean) => changeRoutine(setEnabledPrompt(id, isEnabled)))
   ipcMain.on('open-task-code', (_e, key: string) => openTaskCode(key))
   ipcMain.on('task-repos', (e) => {
     e.returnValue = { roots: repoRoots(lastSessions), byPrefix: appState.repoByPrefix }

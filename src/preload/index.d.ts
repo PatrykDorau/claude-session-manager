@@ -27,6 +27,7 @@ import type {
   WorktreeStatus
 } from '../renderer/src/types'
 import type { DayResult } from '../main/timesheet'
+import type { Routine, NewRoutine } from '../main/routines'
 
 declare global {
   interface Window {
@@ -58,6 +59,9 @@ declare global {
         mode: 'vscode' | 'background'
       ) => Promise<{ error: string | null; sessionId?: string }>
       startFreeSession: (folder: string, prompt: string, name: string) => Promise<{ error: string | null; sessionId?: string }>
+      listRoutines: () => Promise<{ error: string | null; routines: Routine[] }>
+      createRoutine: (routine: NewRoutine) => Promise<{ error: string | null; sessionId?: string }>
+      setRoutineEnabled: (id: string, isEnabled: boolean) => Promise<{ error: string | null; sessionId?: string }>
       openTaskCode: (key: string) => void
       getTaskRepos: () => { roots: { path: string; name: string }[]; byPrefix: Record<string, string> }
       pickRepo: () => Promise<{ repo: { path: string; name: string } | null; error: string | null }>

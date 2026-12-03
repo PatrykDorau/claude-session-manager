@@ -1,5 +1,42 @@
 import { describe, it, expect, vi } from 'vitest'
-import { buildSessions, computeOpen, markMissingFolders, mergeClearedSessions, parseClearLink, type RawSession } from '../src/main/aggregate'
+import { buildSessions, computeOpen, markMissingFolders, mergeClearedSessions, parseClearLink, currentTranscriptId, followClears, type RawSession } from '../src/main/aggregate'
+
+describe('followClears', () => {
+  const session = (id: string, bornAtMs: number, isClearStart: boolean, title = 'SOFRMPT-4144', cwd = 'C:/w/SOFRMPT-4144'): RawSession =>
+    ({ id, cwd, title, bornAtMs, mtimeMs: bornAtMs + 50000, isClearStart }) as RawSession
+  it('moves a job to the transcript /clear started before the job state catches up', () => {
+    const raw = [session('old-1', 1, true), session('new-1', 50002, true)]
+    expect(followClears(raw, new Map([['old-1', 'job-1']]), new Set())).toEqual(new Map([['new-1', 'job-1']]))
+  })
+  it('follows a first /clear from the job transcript itself', () => {
+    const raw = [session('6ab7a308-job', 1, false), session('new-1', 49000, true)]
+    expect(followClears(raw, new Map(), new Set(['6ab7a308']))).toEqual(new Map([['new-1', '6ab7a308-job']]))
+  })
+  it('ignores a cleared transcript of another title, folder, one not born when the old one stopped, or one another job owns', () => {
+    const raw = [
+      session('old-1', 1, true),
+      session('a', 50001, true, 'OTHER'),
+      session('b', 50001, true, 'SOFRMPT-4144', 'C:/w/other'),
+      session('c', 70000, true),
+      session('job-2', 50001, true),
+      session('d', 50001, true)
+    ]
+    expect(followClears(raw, new Map([['old-1', 'job-1'], ['d', 'job-2']]), new Set())).toEqual(new Map([['old-1', 'job-1'], ['d', 'job-2']]))
+  })
+  it('adds no link for a job that was never cleared', () => {
+    expect(followClears([session('6ab7a308-job', 1, false)], new Map(), new Set(['6ab7a308']))).toEqual(new Map())
+  })
+})
+
+describe('currentTranscriptId', () => {
+  it('reads a background job through the transcript it continues in after /clear', () => {
+    const cleared = new Map([['c906cd1b-7a7a-431b-a732-12b7c8f832ee', '6ab7a308-6a16-4a4c-be39-daefd99e95b2']])
+    expect(currentTranscriptId('6ab7a308-6a16-4a4c-be39-daefd99e95b2', cleared)).toBe('c906cd1b-7a7a-431b-a732-12b7c8f832ee')
+  })
+  it('keeps the id of a session that was never cleared', () => {
+    expect(currentTranscriptId('a', new Map([['b', 'c']]))).toBe('a')
+  })
+})
 
 const now = 1_000_000
 
