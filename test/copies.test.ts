@@ -25,6 +25,16 @@ describe('runningSessionIds', () => {
       ])
     ).toEqual(new Set([NEW1]))
   })
+  it('collects the id of a job the daemon respawned with --resume <transcript path>', () => {
+    const respawn = `C:\\claude.exe --resume C:\\Users\\me\\.claude\\projects\\C--repo\\${OLD}.jsonl --name SOFRMPT-4145`
+    const forkFromPath = `C:\\claude.exe --fork-session --resume C:\\p\\${NEW2}.jsonl`
+    expect(
+      runningSessionIds([
+        { commandLine: respawn, startedAt: 1 },
+        { commandLine: forkFromPath, startedAt: 2 }
+      ])
+    ).toEqual(new Set([OLD]))
+  })
 })
 
 describe('findCopies', () => {

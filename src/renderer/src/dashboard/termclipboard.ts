@@ -1,5 +1,7 @@
 import type { Terminal } from '@xterm/xterm'
 
+const SEND_QUEUED = '\x18'
+
 export const attachClipboard = (term: Terminal, host: HTMLElement): void => {
   const paste = (): void => {
     const text = window.api.readClipboard()
@@ -12,6 +14,11 @@ export const attachClipboard = (term: Terminal, host: HTMLElement): void => {
     return true
   }
   term.attachCustomKeyEventHandler((e) => {
+    if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key === 'Enter') {
+      e.preventDefault()
+      if (e.type === 'keydown') term.input(SEND_QUEUED, true)
+      return false
+    }
     if (e.type !== 'keydown' || !e.ctrlKey || e.altKey) return true
     const key = e.key.toLowerCase()
     if (key === 'v') {

@@ -53,6 +53,7 @@ describe('chromeArgs', () => {
       '--disable-background-timer-throttling',
       '--disable-backgrounding-occluded-windows',
       '--disable-renderer-backgrounding',
+      '--mute-audio',
       'http://a.localhost:8081'
     ])
   })
@@ -65,6 +66,7 @@ describe('chromeArgs', () => {
       '--disable-background-timer-throttling',
       '--disable-backgrounding-occluded-windows',
       '--disable-renderer-backgrounding',
+      '--mute-audio',
       '--window-name=SOFRMPT-3958',
       'http://a.localhost:8081'
     ])
@@ -90,6 +92,7 @@ describe('chromeArgs on a side screen', () => {
       '--disable-background-timer-throttling',
       '--disable-backgrounding-occluded-windows',
       '--disable-renderer-backgrounding',
+      '--mute-audio',
       '--window-name=A-1',
       '--window-position=1920,0',
       '--window-size=1280,1000',

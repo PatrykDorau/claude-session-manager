@@ -63,6 +63,7 @@ declare global {
       createRoutine: (routine: NewRoutine) => Promise<{ error: string | null; sessionId?: string }>
       setRoutineEnabled: (id: string, isEnabled: boolean) => Promise<{ error: string | null; sessionId?: string }>
       openTaskCode: (key: string) => void
+      openTaskClaude: (key: string, termId: string, cols: number, rows: number) => Promise<{ error: string | null }>
       getTaskRepos: () => { roots: { path: string; name: string }[]; byPrefix: Record<string, string> }
       pickRepo: () => Promise<{ repo: { path: string; name: string } | null; error: string | null }>
       getVscodeLayout: () => VscodeProfile[]

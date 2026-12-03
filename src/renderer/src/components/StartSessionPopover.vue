@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import type { TaskRow } from '../taskview'
-import { plainSession } from '../cards'
 
 const props = defineProps<{ row: TaskRow; isBackgroundOnly?: boolean }>()
-const emit = defineEmits<{ close: []; started: [sessionId: string | null] }>()
+const emit = defineEmits<{ close: []; started: [sessionId: string | null]; resume: [sessionId: string] }>()
 
 const repos = window.api.getTaskRepos()
 const toKey = (p: string): string => p.toLowerCase().replace(/\\/g, '/').replace(/\/+$/, '')
@@ -38,7 +37,7 @@ const pickOtherRepo = async (): Promise<void> => {
 }
 
 const resumeLatest = (): void => {
-  window.api.openSession(plainSession(props.row.sessions[0]))
+  emit('resume', props.row.sessions[0].id)
   emit('close')
 }
 
