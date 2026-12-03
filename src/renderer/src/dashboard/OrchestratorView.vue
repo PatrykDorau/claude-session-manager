@@ -74,6 +74,7 @@ import { readFlag, writeSize } from './dashboard'
 import { releaseRetained, retainTerminal } from './terminalpool'
 import PriorityIcon from './PriorityIcon.vue'
 import StartJobsDialog from './StartJobsDialog.vue'
+import FreeSessionDialog from './FreeSessionDialog.vue'
 import ReplyToCrDialog from './ReplyToCrDialog.vue'
 import PanelGrid from './PanelGrid.vue'
 import FocusOverlay from './FocusOverlay.vue'
@@ -94,6 +95,7 @@ const emit = defineEmits<{
 
 const jobs = ref<Job[]>([])
 const isDialogOpen = ref(false)
+const isFreeSessionOpen = ref(false)
 
 const pins = ref<string[]>(readPins())
 const savePins = (next: string[]): void => {
@@ -296,6 +298,11 @@ onBeforeUnmount(stopTick)
 const pin = (s: Session): void => {
   markSessionSeen(s)
   savePins(togglePin(pins.value, s.id))
+}
+const onFreeSessionStarted = (id: string): void => {
+  isFreeSessionOpen.value = false
+  if (!pins.value.includes(id)) savePins([...pins.value, id])
+  view.value = 'pinned'
 }
 const unpin = (id: string): void => {
   const isSameId = (s: Session): boolean => s.id === id
@@ -657,7 +664,7 @@ const searchTextOf = (s: Session): string[] => [
   s.name ?? '',
   identityFor(s).letter
 ]
-const isSearchBlocked = (): boolean => isDialogOpen.value || isReplyOpen.value || !!activeId.value
+const isSearchBlocked = (): boolean => isDialogOpen.value || isFreeSessionOpen.value || isReplyOpen.value || !!activeId.value
 const closeSearch = (): void => {
   isSearchOpen.value = false
 }
@@ -797,6 +804,7 @@ onBeforeUnmount(leavePanel)
       <button class="head-btn ghost" title="Start the dispatcher session or open it (Ctrl+Shift+D)" @click="emit('dispatcher')">
         <Icon name="message" :size="13" />Dispatcher
       </button>
+      <button class="head-btn ghost" title="Start a Claude session that is not tied to a ticket" @click="isFreeSessionOpen = true"><Icon name="plus" :size="13" />New session</button>
       <button class="head-btn primary" @click="isDialogOpen = true"><Icon name="plus" :size="13" />Start jobs…</button>
     </header>
     <div class="body">
@@ -1101,6 +1109,7 @@ onBeforeUnmount(leavePanel)
       @pin="pin"
       @look="setLook"
     />
+    <FreeSessionDialog v-if="isFreeSessionOpen" @close="isFreeSessionOpen = false" @started="onFreeSessionStarted" />
     <StartJobsDialog v-if="isDialogOpen" :tickets="tickets" :mrs="mrs" :my-name="myName" :sessions="sessions" @close="isDialogOpen = false" />
     <ReplyToCrDialog
       v-if="isReplyOpen"
@@ -1120,6 +1129,7 @@ onBeforeUnmount(leavePanel)
   position: relative;
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   background: var(--bg-1);

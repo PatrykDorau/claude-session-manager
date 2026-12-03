@@ -39,6 +39,19 @@ describe('ptyhost lastInputAt', () => {
   })
 })
 
+describe('ptyhost rekey alias', () => {
+  it('keeps answering for the old id until the pty is closed', () => {
+    const host = createPtyHost(vi.fn())
+    host.open('job', 'claude', [], '.', 80, 24)
+    host.rekey('job', 'cleared')
+    expect(host.isOpen('job')).toBe(true)
+    host.write('job', 'x')
+    expect(typeof host.lastInputAt('cleared')).toBe('number')
+    host.close('cleared')
+    expect(host.isOpen('job')).toBe(false)
+  })
+})
+
 describe('ptyhost lastUseAt', () => {
   it('is set by open, touch and resize, and cleared by close', () => {
     const host = createPtyHost(vi.fn())

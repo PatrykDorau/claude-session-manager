@@ -1,5 +1,27 @@
 import { describe, it, expect } from 'vitest'
-import { extractResumeIds, extractAttachIds, extractAttachPids, extractResumePids, probeCommand, mergedListHas, branchTickets, isRunningAgent } from '../src/main/processes'
+import { extractResumeIds, extractAttachIds, extractAttachPids, extractResumePids, probeCommand, mergedListHas, branchTickets, isRunningAgent, coalesced } from '../src/main/processes'
+
+describe('coalesced', () => {
+  it('shares one run between calls made while it is in flight and starts a new one after it settles', async () => {
+    let runs = 0
+    let finish: (value: number) => void = () => undefined
+    const startRun = (): Promise<number> => {
+      runs += 1
+      return new Promise((resolve) => (finish = resolve))
+    }
+    const run = coalesced(startRun)
+    const first = run()
+    const second = run()
+    finish(7)
+    expect(await first).toBe(7)
+    expect(await second).toBe(7)
+    expect(runs).toBe(1)
+    const third = run()
+    finish(8)
+    expect(await third).toBe(8)
+    expect(runs).toBe(2)
+  })
+})
 
 describe('extractResumeIds', () => {
   it('ignores the headless background handoff fork', () => {

@@ -46,7 +46,10 @@ export const startArgs = (key: string, prompt: string, isExistingWorktree: boole
     ? ['--bg', '--name', key, prompt]
     : ['--bg', '--worktree', key, '--name', key, prompt]
 
-export const attachCommand = (sessionId: string): string => `claude attach ${sessionId.slice(0, 8)}`
+export const freeSessionArgs = (prompt: string, name: string): string[] =>
+  name.trim() ? ['--bg', '--name', name.trim(), prompt] : ['--bg', prompt]
+
+export const attachCommand =(sessionId: string): string => `claude attach ${sessionId.slice(0, 8)}`
 
 export const claudeExeCandidates =(whereOut: string, home: string): string[] => {
   const lines = whereOut.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)

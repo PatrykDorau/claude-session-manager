@@ -140,7 +140,7 @@ import { worktreeRows, parseCount, isLinkedWorktreeGitFile, branchToDelete, node
 import { parseWorktreeList, ticketFromBranch, gitlabProjectPath, mrStateOf, parseJiraStatus, isWorktreeFinished, createLimiter } from './worktreeoverview'
 import type { WorktreeEntry, WorktreeStatus } from '../renderer/src/types'
 import { serverAction, createStartRequests, userStartAnswer, waitingAgentReply } from './serverguard'
-import { taskContext, startPrompt, parseBgId, ticketPrefix, repoRoots, startArgs, claudeExeCandidates, attachCommand, repoForProject, reviewArgs, addressArgs, addressFollowUp, scoreArgs, insightsTestArgs, warmUpTask, mediaFiles } from './tasks'
+import { taskContext, startPrompt, parseBgId, ticketPrefix, repoRoots, startArgs, freeSessionArgs, claudeExeCandidates, attachCommand, repoForProject, reviewArgs, addressArgs, addressFollowUp, scoreArgs, insightsTestArgs, warmUpTask, mediaFiles } from './tasks'
 import { searchIssues, fetchDescription, postComment, fetchTransitions, doTransition, fetchTicketDetail, fetchPriority, releaseTransition, unassignIssue, fetchStatus } from './jira'
 import { checkRelease, isReleasable, releaseTicket, findTestCases, type ReleaseDeps } from './release'
 import { isSafeRef, worktreeForBranch, parseStatusPaths, safeRelPath, parseStatus, isNoisePath, parseNameStatus, countChanges, parseGrep, searchArgs, parseNumstat, parseRawBlobs, type CodeMatch, type LineCounts } from './ide'
@@ -1348,6 +1348,19 @@ const startTask = async (
     else startingTasks.delete(key)
     void refreshAgents()
   }
+}
+
+const startFreeSession = async (folder: string, prompt: string, name: string): Promise<{ error: string | null; sessionId?: string }> => {
+  const exe = resolveClaudeExe()
+  if (!exe) return { error: 'claude.exe not found' }
+  if (!existsSync(folder)) return { error: `${folder} does not exist` }
+  const out = await spawnBackground(exe, folder, freeSessionArgs(prompt, name))
+  const shortId = parseBgId(out)
+  if (!shortId) return { error: out.trim().split(/\r?\n/).pop() || 'claude did not start' }
+  const id = (await waitForSessionId(shortId, 20000)) ?? shortId
+  await refreshAgents()
+  void rescanAndPush()
+  return { error: null, sessionId: id }
 }
 
 const openTaskCode = (key: string): void => {
@@ -3560,8 +3573,17 @@ const openTerminalNow = async (
   if (!s) return { error: 'session not found' }
   if (!existsSync(s.projectPath)) return { error: 'folder missing', missingFolder: await inspectMissingFolder(s) }
   if (!exe) return { error: 'claude.exe not found' }
-  const mode = await modeOf(id)
+  let mode = await modeOf(id)
   if (!isCurrent()) return CANCELLED
+  if (mode !== 'attach' && isAttachOnly && !ptyHost.isOpen(id)) {
+    await refreshAgents()
+    mode = await modeOf(id)
+    if (!isCurrent()) return CANCELLED
+  }
+  if (mode !== 'attach' && ptyHost.isOpen(id)) {
+    if (!isKeepSize) ptyHost.resize(id, cols, rows)
+    return { error: null }
+  }
   if (mode === 'attach') {
     const step = attachStep(ptyHost.isOpen(id), isKeepSize)
     if (step === 'resize') ptyHost.resize(id, cols, rows)
@@ -5083,6 +5105,7 @@ ${text.length > 600 ? `${text.slice(0, 600)}…` : text}` : line
     (_e, key: string, title: string, repo: string, mode: 'vscode' | 'background') =>
       startTask(key, title, repo, mode)
   )
+  ipcMain.handle('start-free-session', (_e, folder: string, prompt: string, name: string) => startFreeSession(folder, prompt, name))
   ipcMain.on('open-task-code', (_e, key: string) => openTaskCode(key))
   ipcMain.on('task-repos', (e) => {
     e.returnValue = { roots: repoRoots(lastSessions), byPrefix: appState.repoByPrefix }

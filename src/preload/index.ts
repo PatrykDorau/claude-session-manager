@@ -94,6 +94,8 @@ const api = {
     repo: string,
     mode: 'vscode' | 'background'
   ): Promise<{ error: string | null; sessionId?: string }> => ipcRenderer.invoke('start-task', key, title, repo, mode),
+  startFreeSession: (folder: string, prompt: string, name: string): Promise<{ error: string | null; sessionId?: string }> =>
+    ipcRenderer.invoke('start-free-session', folder, prompt, name),
   openTaskCode: (key: string): void => {
     ipcRenderer.send('open-task-code', key)
   },

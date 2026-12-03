@@ -54,9 +54,19 @@ watch(availableTabs, (tabs) => {
   if (!tabs.includes(tab.value)) tab.value = 'work'
 })
 const isCodeOpen = ref(!readFlag('dash.codeHidden'))
+const isWorkClaudeCollapsed = ref(readFlag('dash.workClaudeCollapsed'))
+const setWorkClaudeCollapsed = (isCollapsed: boolean): void => {
+  isWorkClaudeCollapsed.value = isCollapsed
+  writeSize('dash.workClaudeCollapsed', isCollapsed)
+}
 const toggleCode = (): void => {
   isCodeOpen.value = !isCodeOpen.value
   writeSize('dash.codeHidden', !isCodeOpen.value)
+  if (!isCodeOpen.value && isWorkClaudeCollapsed.value) setWorkClaudeCollapsed(false)
+}
+const toggleWorkClaude = (): void => {
+  setWorkClaudeCollapsed(!isWorkClaudeCollapsed.value)
+  if (isWorkClaudeCollapsed.value && !isCodeOpen.value) toggleCode()
 }
 const showClaude = (): void => {
   if (tab.value === 'mr') {
@@ -65,6 +75,7 @@ const showClaude = (): void => {
     return
   }
   if (!isSideTab.value) tab.value = 'work'
+  if (tab.value === 'work' && isWorkClaudeCollapsed.value) setWorkClaudeCollapsed(false)
 }
 const showCode = (): void => {
   tab.value = 'work'
@@ -409,7 +420,8 @@ const toggleMrClaude = (): void => {
 const isMrSplit = computed(() => tab.value === 'mr' && !isMrClaudeCollapsed.value && !!ownMr.value && !!mrState.value)
 const toIsSideTab = (): boolean => tab.value === 'server' || tab.value === 'ticket'
 const isSideTab = computed(toIsSideTab)
-const toClaudeMode = (): ClaudePaneMode => claudePaneMode(tab.value, { isMrCollapsed: isMrClaudeCollapsed.value })
+const toClaudeMode = (): ClaudePaneMode => claudePaneMode(tab.value, { isMrCollapsed: isMrClaudeCollapsed.value, isWorkCollapsed: isWorkClaudeCollapsed.value })
+const toggleClaudeStrip = (): void => (tab.value === 'work' ? toggleWorkClaude() : toggleMrClaude())
 const claudeMode = computed(toClaudeMode)
 const toIsSideSplit = (): boolean => isSideTab.value && claudeMode.value === 'pane'
 const isSideSplit = computed(toIsSideSplit)
@@ -704,8 +716,13 @@ onBeforeUnmount(() => {
       </section>
       <Splitter v-if="isSideSplit" @resize="resizeSide" @done="saveSideWidth" />
       <ClaudeStrip v-if="tab === 'work' && !isCodeOpen" label="Code" :color="null" title="Show code" is-left @expand="toggleCode" />
-      <section v-show="tab === 'work' && isCodeOpen" class="pane code" :style="isCodeOpen ? { flex: 'none', width: `${codeWidth}px`, maxWidth: 'calc(100% - 360px)' } : undefined">
+      <section
+        v-show="tab === 'work' && isCodeOpen"
+        class="pane code"
+        :style="isCodeOpen && claudeMode === 'pane' ? { flex: 'none', width: `${codeWidth}px`, maxWidth: 'calc(100% - 360px)' } : undefined"
+      >
         <CodeView
+          is-collapsible
           :cwd="session?.projectPath ?? null"
           :ticket-key="row.key"
           :ticket-title="title.text"
@@ -722,12 +739,12 @@ onBeforeUnmount(() => {
           @explain="explainInSession"
           @version="onVersion"
           @file-shown="onFileShown"
+          @collapse="toggleCode"
         />
       </section>
-      <Splitter v-if="tab === 'work' && isCodeOpen" @resize="resizeCode" @done="saveCodeWidth" />
+      <Splitter v-if="tab === 'work' && isCodeOpen && claudeMode === 'pane'" @resize="resizeCode" @done="saveCodeWidth" />
       <section v-show="claudeMode === 'pane'" class="pane claude">
         <div class="chead">
-          <button v-if="tab === 'work' && isCodeOpen" class="collapse" title="Hide code" @click="toggleCode">◂</button>
           <div class="stabs">
             <button
               v-for="s in tabSessions"
@@ -746,7 +763,7 @@ onBeforeUnmount(() => {
               <option v-for="s in olderSessions" :key="s.id" :value="s.id">{{ s.name ?? s.projectName }} · {{ ago(s.lastActive) }}{{ folderMark(s) }}</option>
             </select>
           </div>
-          <button v-if="tab === 'mr'" class="collapse" title="Hide Claude" @click="toggleMrClaude">▸</button>
+          <button v-if="tab === 'mr' || tab === 'work'" class="collapse" title="Minimize Claude" @click="toggleClaudeStrip">▸</button>
         </div>
         <ClaudeTerminal
           v-for="s in openedSessions"
@@ -783,7 +800,7 @@ onBeforeUnmount(() => {
         </div>
         <QuickActions :session-id="session?.id ?? null" :mode="mode" :take-over="takeOverHere" :values="actionValues" :stage="stage ?? null" />
       </section>
-      <ClaudeStrip v-if="claudeMode === 'strip'" :label="stripLabel" :color="stripColor" @expand="toggleMrClaude" />
+      <ClaudeStrip v-if="claudeMode === 'strip'" :label="stripLabel" :color="stripColor" @expand="toggleClaudeStrip" />
     </div>
 
     <MrStateHost v-if="ownMr" :key="ownMr.key" :row="ownMr" :my-name="myName ?? null" @state="onMrState" @gone="onMrGone" />

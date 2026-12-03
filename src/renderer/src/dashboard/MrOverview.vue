@@ -53,7 +53,11 @@ const {
   editKey,
   editText,
   startEdit,
-  saveDraftEdit
+  saveDraftEdit,
+  isDescEditing,
+  descText,
+  startDescEdit,
+  saveDesc
 } = props.state
 
 const toNotes = (d: MrDiscussion): MrNote[] => d.notes
@@ -293,18 +297,15 @@ const addReplyDraft = async (discussionId: string): Promise<void> => {
 const addGeneralDraft = async (): Promise<void> => {
   if (await runReview({ kind: 'draft-add', body: comment.value })) comment.value = ''
 }
-const isDescEditing = ref(false)
 const isDescPreview = ref(false)
-const descText = ref('')
+const descEl = ref<HTMLElement | null>(null)
 const descPreview = computed(() => renderMarkdown(descText.value, origin, props.row.projectId))
-const startDescEdit = (): void => {
-  descText.value = overview.value?.description ?? ''
+const onDescEditing = (isEditing: boolean): void => {
+  if (!isEditing) return
   isDescPreview.value = false
-  isDescEditing.value = true
+  requestAnimationFrame(() => descEl.value?.scrollIntoView({ block: 'nearest' }))
 }
-const saveDesc = async (): Promise<void> => {
-  if (await runReview({ kind: 'edit-text', description: descText.value })) isDescEditing.value = false
-}
+watch(isDescEditing, onDescEditing)
 </script>
 
 <template>
@@ -327,7 +328,7 @@ const saveDesc = async (): Promise<void> => {
           <span class="metaitem"><span class="metalabel">Milestone</span><span :class="{ muted: !overview.milestone }">{{ overview.milestone ?? '—' }}</span></span>
         </div>
         <h2 class="acth">Description</h2>
-        <div v-if="isDescEditing" class="descedit">
+        <div v-if="isDescEditing" ref="descEl" class="descedit">
           <div class="seg">
             <button :class="{ on: !isDescPreview }" @click="isDescPreview = false">Write</button>
             <button :class="{ on: isDescPreview }" @click="isDescPreview = true">Preview</button>

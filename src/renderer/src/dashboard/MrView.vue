@@ -273,7 +273,7 @@ onBeforeUnmount(() => {
         <span v-if="!isMine" class="pill" :style="{ '--c': chip.color }">{{ chip.label }}</span>
         <span v-if="isGone" class="pill" style="--c: #666d78">no longer in your to-do</span>
         <span v-if="isDraftMr" class="draftbadge">Draft</span>
-        <MrHeaderControls part="title" :row="row" :state="state" :is-gone="isGone" :is-address-pending="isAddressPending" :open-items="openItems" @address-comments="addressComments" />
+        <MrHeaderControls part="title" :row="row" :state="state" :is-gone="isGone" :is-address-pending="isAddressPending" :open-items="openItems" @address-comments="addressComments" @edit-description="tab = 'overview'" />
         <button v-if="row.ticket" class="fact jira" title="Open in Jira" @click="openJira(row.ticket)">{{ row.ticket }}</button>
       </div>
       <div v-if="status?.state || approvalText" class="status">
@@ -449,8 +449,11 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 0 8px;
   min-height: 42px;
+}
+.bar > :deep(:not(.tabs)) {
+  margin-block: 6px;
 }
 .tabs {
   display: flex;

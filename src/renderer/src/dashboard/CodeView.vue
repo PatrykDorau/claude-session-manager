@@ -74,12 +74,14 @@ const props = defineProps<{
   sendToSession?: (text: string) => string | null
   askReview?: (text: string) => Promise<string | null>
   followSession?: (id: string) => string
+  isCollapsible?: boolean
 }>()
 const emit = defineEmits<{
   ask: [text: string]
   explain: [sessionId: string]
   version: [href: string, path: string | null, line: number | null]
   fileShown: [path: string, folder: string | null, isReadOnly: boolean]
+  collapse: []
 }>()
 
 const EXPLAIN_POLL_MS = 4000
@@ -913,9 +915,10 @@ watch(
   () => editor.value?.dispatch({ effects: commentSlot.reconfigure(commentExtension()) })
 )
 
+const DIFF_CONFIG = { scanLimit: 10000, timeout: 2000 }
 const diffExtension = (): Extension =>
   isDiff.value
-    ? unifiedMergeView({ original: baseText, mergeControls: false, collapseUnchanged: { margin: 4, minSize: 8 } })
+    ? unifiedMergeView({ original: baseText, mergeControls: false, collapseUnchanged: { margin: 4, minSize: 8 }, diffConfig: DIFF_CONFIG })
     : []
 
 const refresh = async (): Promise<void> => {
@@ -1101,7 +1104,8 @@ const open = async (path: string, isConfirmed = false): Promise<boolean> => {
       b: { doc: sides.right, extensions: paneExtensions },
       parent: host.value as HTMLDivElement,
       collapseUnchanged: { margin: 4, minSize: 8 },
-      gutter: true
+      gutter: true,
+      diffConfig: DIFF_CONFIG
     })
     editor.value = mergeView.value.b
   } else {
@@ -1593,6 +1597,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="cv">
     <aside v-if="isSideCollapsed" class="mini">
+      <button v-if="isCollapsible" class="minimize" title="Minimize code" @click="emit('collapse')">◂</button>
       <button title="Show the navigator" @click="toggleSide"><Icon name="panelLeft" :size="16" /></button>
       <button :class="{ on: view === 'changes' }" :title="`Changed files (${changes.length})`" @click="showView('changes')">
         <Icon name="diff" :size="16" /><span v-if="changes.length" class="mbadge">{{ changes.length }}</span>
@@ -1605,6 +1610,7 @@ onBeforeUnmount(() => {
     </aside>
     <aside v-else class="side" :style="{ width: `${sideWidth}px` }">
       <div class="seg">
+        <button v-if="isCollapsible" class="refresh minimize" title="Minimize code" @click="emit('collapse')">◂</button>
         <button :class="{ on: view === 'changes' }" title="Changed files" @click="view = 'changes'"><Icon name="diff" :size="14" /><span class="lbl">Changes</span><span class="n">{{ changes.length }}</span></button>
         <button :class="{ on: view === 'files' }" title="All files" @click="view = 'files'"><Icon name="folder" :size="14" /><span class="lbl">Files</span></button>
         <button :class="{ on: view === 'flow' }" :disabled="!flow.length" title="The process this ticket changes, step by step" @click="view = 'flow'"><Icon name="flow" :size="14" /><span class="lbl">Flow</span></button>

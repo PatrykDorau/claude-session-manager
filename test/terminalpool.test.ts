@@ -38,7 +38,11 @@ const onPtyAttached = (cb: (id: string, cols: number, rows: number) => void): vo
   attachListeners.push(cb)
 }
 
-const fakeElement = (): { className: string; remove: () => void } => ({
+const rekeyListeners: ((from: string, to: string) => void)[] = []
+const onPtyRekey = (cb: (from: string, to: string) => void): void => {
+  rekeyListeners.push(cb)
+}
+const fakeElement = ():{ className: string; remove: () => void } => ({
   className: '',
   remove: vi.fn()
 })
@@ -49,7 +53,7 @@ beforeEach(() => {
   vi.stubGlobal('window', {
     api: {
       onPtyData: vi.fn(),
-      onPtyRekey: vi.fn(),
+      onPtyRekey,
       onPtyExit: vi.fn(),
       onPtyDetached,
       onPtyAttached,
@@ -93,6 +97,24 @@ describe('releaseTerminal', () => {
     vi.runAllTimers()
     expect(disposed).toHaveBeenCalledTimes(1)
     expect(closeTerminal).toHaveBeenCalledWith('gone')
+  })
+})
+
+describe('pty-rekey', () => {
+  it('keeps the attached terminal when the view swaps the cleared id back to the old one', async () => {
+    const { acquireTerminal, releaseTerminal } = await import('../src/renderer/src/dashboard/terminalpool')
+    const entry = acquireTerminal('job')
+    entry.isAttached = true
+    const rekeyToCleared = (cb: (from: string, to: string) => void): void => cb('job', 'cleared')
+    rekeyListeners.forEach(rekeyToCleared)
+    const again = acquireTerminal('job')
+    releaseTerminal('cleared')
+    vi.runAllTimers()
+    expect(again).toBe(entry)
+    expect(disposed).not.toHaveBeenCalled()
+    expect(closeTerminal).not.toHaveBeenCalled()
+    releaseTerminal('job')
+    vi.runAllTimers()
   })
 })
 
