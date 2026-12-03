@@ -103,6 +103,8 @@ const api = {
   openTaskCode: (key: string): void => {
     ipcRenderer.send('open-task-code', key)
   },
+  openTaskClaude: (key: string, termId: string, cols: number, rows: number): Promise<{ error: string | null }> =>
+    ipcRenderer.invoke('open-task-claude', key, termId, cols, rows),
   getTaskRepos: (): { roots: { path: string; name: string }[]; byPrefix: Record<string, string> } =>
     ipcRenderer.sendSync('task-repos'),
   pickRepo: (): Promise<{ repo: { path: string; name: string } | null; error: string | null }> => ipcRenderer.invoke('pick-repo'),

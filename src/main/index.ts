@@ -970,7 +970,7 @@ async function resumeInVsCode(s: Session): Promise<boolean> {
   resuming.set(s.id, null)
   const key = resumeKeyFor(s)
   const isLayoutConfigured = !!resuming.get(s.id)
-  const ok = await reopenAndResume(s.projectPath, s.id, s.ticket, key, isLayoutConfigured)
+  const ok = await reopenAndResume(s.projectPath, currentTranscriptId(s.id, clearedIds), s.ticket, key, isLayoutConfigured)
   const forget = (): boolean => resuming.delete(s.id)
   if (!ok) forget()
   else setTimeout(forget, 60000)
@@ -1416,14 +1416,28 @@ const listRoutines = async (): Promise<{ error: string | null; routines: Routine
 const changeRoutine = (prompt: string): Promise<{ error: string | null; sessionId?: string }> =>
   startBackgroundIn(joinPath(homedir(), '.claude'), routineChangeArgs(prompt))
 
-const openTaskCode = (key: string): void => {
+const taskFolder = (key: string): string | undefined => {
   const repo = appState.repoByPrefix[ticketPrefix(key)]
   const worktree = repo ? taskWorktree(repo, key) : null
   const newest = lastSessions
     .filter((s) => s.ticket?.toUpperCase() === key.toUpperCase() && s.projectPath)
     .sort((a, b) => b.lastActive - a.lastActive)[0]
-  const target = worktree && existsSync(worktree) ? worktree : (newest?.projectPath ?? repo)
+  return worktree && existsSync(worktree) ? worktree : (newest?.projectPath ?? repo)
+}
+
+const openTaskCode = (key: string): void => {
+  const target = taskFolder(key)
   if (target) openProject(target)
+}
+
+const openTaskClaude = (key: string, termId: string, cols: number, rows: number): { error: string | null } => {
+  const target = taskFolder(key)
+  const exe = resolveClaudeExe()
+  if (!target) return { error: 'no folder for this task' }
+  if (!exe) return { error: 'claude.exe not found' }
+  if (ptyHost.isOpen(termId)) ptyHost.resize(termId, cols, rows)
+  else ptyHost.open(termId, exe, [], target, cols, rows)
+  return { error: null }
 }
 
 async function refreshOpenTickets(): Promise<void> {
@@ -1494,15 +1508,15 @@ function openSession(s: Session): void {
   void rescanAndPush()
   if (resuming.has(s.id)) return
   if (!editorOk) {
-    resumeStandalone(s.projectPath, s.id, s.ticket)
+    resumeStandalone(s.projectPath, currentTranscriptId(s.id, clearedIds), s.ticket)
     return
   }
   const action = appState.settings.clickAction
   if (action === 'project-cmd') {
     openProject(s.projectPath)
-    if (!s.isLive) resumeStandalone(s.projectPath, s.id, s.ticket)
+    if (!s.isLive) resumeStandalone(s.projectPath, currentTranscriptId(s.id, clearedIds), s.ticket)
   } else if (action === 'project') openProject(s.projectPath)
-  else if (action === 'standalone') resumeStandalone(s.projectPath, s.id, s.ticket)
+  else if (action === 'standalone') resumeStandalone(s.projectPath, currentTranscriptId(s.id, clearedIds), s.ticket)
   else if (action === 'terminal') resumeOrNotify(s)
   else if (action === 'focus') focusWindow(s.projectPath)
   else if (!s.isLive) resumeOrNotify(s)
@@ -1523,7 +1537,7 @@ async function pushUsage(): Promise<void> {
 function notifyResumeFailed(s: Session): void {
   mainWindow?.webContents.send('resume-failed', {
     label: s.name ?? s.projectName,
-    command: resumeCommand(s.id, s.ticket)
+    command: resumeCommand(currentTranscriptId(s.id, clearedIds), s.ticket)
   })
 }
 
@@ -3666,7 +3680,7 @@ const openTerminalNow = async (
   if (isAttachOnly) return { error: 'this session is not attachable' }
   if (mode !== 'resume') return { error: mode === 'external' ? 'this session runs in another terminal' : 'this session is attached in VS Code' }
   const mcpConfig = s.ticket ? prepareTaskBrowser(s.ticket.toUpperCase(), s.projectPath) : null
-  const out = await spawnBackground(exe, s.projectPath, taskMcpArgs(resumeBackgroundArgs(id, s.name ?? s.ticket), mcpConfig))
+  const out = await spawnBackground(exe, s.projectPath, taskMcpArgs(resumeBackgroundArgs(currentTranscriptId(id, clearedIds), s.name ?? s.ticket), mcpConfig))
   const shortId = parseBgId(out)
   if (!shortId) return { error: out.trim().split(/\r?\n/).pop() || 'claude did not resume' }
   void refreshAgents().then(rescanAndPush)
@@ -4576,11 +4590,11 @@ if (!app.requestSingleInstanceLock()) {
       },
       {
         label: 'Resume in standalone terminal',
-        click: () => !resuming.has(s.id) && resumeStandalone(s.projectPath, s.id, s.ticket)
+        click: () => !resuming.has(s.id) && resumeStandalone(s.projectPath, currentTranscriptId(s.id, clearedIds), s.ticket)
       },
       { label: 'Focus existing window', click: () => focusWindow(s.projectPath) },
       { label: 'Open folder in Explorer', click: () => void shell.openPath(s.projectPath) },
-      { label: 'Copy resume command', click: () => clipboard.writeText(resumeCommand(s.id, s.ticket)) },
+      { label: 'Copy resume command', click: () => clipboard.writeText(resumeCommand(currentTranscriptId(s.id, clearedIds), s.ticket)) },
       { type: 'separator' },
       { label: 'Set ticket…', click: () => mainWindow?.webContents.send('open-ticket-picker', s) },
       {
@@ -5146,7 +5160,7 @@ ${text.length > 600 ? `${text.slice(0, 600)}…` : text}` : line
   })
   ipcMain.on('copy-resume', (_e, id: string) => {
     const s = sessionById(id)
-    if (s) clipboard.writeText(resumeCommand(s.id, s.ticket))
+    if (s) clipboard.writeText(resumeCommand(currentTranscriptId(s.id, clearedIds), s.ticket))
   })
   ipcMain.handle('worktree-check', (_e, path: string) => checkWorktree(path))
   ipcMain.handle('worktree-delete', (_e, path: string, branch: string) =>
@@ -5168,6 +5182,7 @@ ${text.length > 600 ? `${text.slice(0, 600)}…` : text}` : line
   ipcMain.handle('routine-create', (_e, routine: NewRoutine) => changeRoutine(createPrompt(routine)))
   ipcMain.handle('routine-set-enabled', (_e, id: string, isEnabled: boolean) => changeRoutine(setEnabledPrompt(id, isEnabled)))
   ipcMain.on('open-task-code', (_e, key: string) => openTaskCode(key))
+  ipcMain.handle('open-task-claude', (_e, key: string, termId: string, cols: number, rows: number) => openTaskClaude(key, termId, cols, rows))
   ipcMain.on('task-repos', (e) => {
     e.returnValue = { roots: repoRoots(lastSessions), byPrefix: appState.repoByPrefix }
   })

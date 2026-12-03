@@ -14,6 +14,7 @@ import { rowChip } from './dashboard'
 import type { TabRequest, TicketTab } from './mrroute'
 import { readiness, CREATE_MR_PROMPT } from './readiness'
 import ClaudeTerminal from './ClaudeTerminal.vue'
+import PlainTerminal from './PlainTerminal.vue'
 import QuickActions from './QuickActions.vue'
 import TicketPanel from './TicketPanel.vue'
 import CodeView from './CodeView.vue'
@@ -277,8 +278,27 @@ void loadTicketMr()
 const openTicketMr = (): void => {
   if (ticketMr.value) window.open(ticketMr.value.url, '_blank')
 }
+const plainIds = ref<string[]>([])
+const plainId = ref<string | null>(null)
 const pick = (id: string): void => {
   pickedId.value = id
+  plainId.value = null
+}
+const autoResumeId = ref<string | null>(null)
+const resumeHere = (id: string): void => {
+  autoResumeId.value = followId(allSessions.value, id) ?? id
+  pick(id)
+  showClaude()
+}
+const openPlainClaude = (): void => {
+  const id = `plain-${props.row.key}-${Date.now()}`
+  plainIds.value = [...plainIds.value, id]
+  plainId.value = id
+  showClaude()
+}
+const closePlain = (id: string): void => {
+  plainIds.value = plainIds.value.filter((p) => p !== id)
+  if (plainId.value === id) plainId.value = null
 }
 const pickFromSelect = (e: Event): void => pick((e.target as HTMLSelectElement).value)
 const forgetTab = (id: string): void => {
@@ -494,6 +514,12 @@ const openItems = computed<MenuItem[]>(() => [
     isDisabled: !session.value,
     run: () => void openInVscode()
   },
+  {
+    label: 'Terminal — plain Claude',
+    icon: 'terminal',
+    hint: 'A new tab with claude in the task folder, for /resume when a session will not open here',
+    run: openPlainClaude
+  },
   { label: 'Merge request', hint: knownMrUrl.value ?? props.mrUrl ?? 'No merge request yet', icon: 'pr', isDisabled: !knownMrUrl.value && !props.mrUrl, run: openMr },
   { label: 'Jira', hint: props.row.key, icon: 'ticket', run: openJira }
 ])
@@ -665,7 +691,7 @@ onBeforeUnmount(() => {
       <template v-if="isStartOpen">
         <div class="scrim" @click="isStartOpen = false" />
         <div class="startbox">
-          <StartSessionPopover :row="row" is-background-only @started="onStarted" @close="isStartOpen = false" />
+          <StartSessionPopover :row="row" is-background-only @started="onStarted" @resume="resumeHere" @close="isStartOpen = false" />
         </div>
       </template>
     </header>
@@ -749,7 +775,7 @@ onBeforeUnmount(() => {
             <button
               v-for="s in tabSessions"
               :key="s.id"
-              :class="{ on: s.id === session?.id, closing: closingIds.includes(s.id) }"
+              :class="{ on: s.id === session?.id && !plainId, closing: closingIds.includes(s.id) }"
               :title="`${s.name ?? s.projectName} · ${s.status}`"
               @click="pick(s.id)"
             >
@@ -757,6 +783,10 @@ onBeforeUnmount(() => {
               <Icon v-else-if="roleOf(s) === 'explain'" name="sparkles" :size="13" />
               <i v-else :style="{ background: STATUS_DOT[s.status] ?? '#666d78' }" />{{ closingIds.includes(s.id) ? 'Closing…' : sessionLabel(s) }}
               <span v-if="!closingIds.includes(s.id) && (s.isLive || !headIds.includes(s.id))" class="x" role="button" :title="s.isLive ? 'Close this session (stops the Claude process)' : 'Hide this tab'" @click.stop="closeTab(s)">×</span>
+            </button>
+            <button v-for="p in plainIds" :key="p" :class="{ on: p === plainId }" title="Plain claude in the task folder" @click="plainId = p">
+              <Icon name="terminal" :size="13" />Claude
+              <span class="x" role="button" title="Close this terminal (stops claude)" @click.stop="closePlain(p)">×</span>
             </button>
             <select v-if="olderSessions.length" class="older" :value="''" @change="pickFromSelect">
               <option value="" disabled>Older sessions…</option>
@@ -767,18 +797,20 @@ onBeforeUnmount(() => {
         </div>
         <ClaudeTerminal
           v-for="s in openedSessions"
-          v-show="s.id === session?.id"
+          v-show="s.id === session?.id && !plainId"
           :key="`${s.id}-${ticks[s.id] ?? 0}`"
           :ref="bindTerminal(s.id)"
           :session-id="s.id"
           :project-name="s.projectName"
           :slept-at="s.sleptAt"
+          :is-auto-resume="s.id === autoResumeId"
           @pointerdown.capture="markTerminal(s)"
           @keydown.capture="markTerminal(s)"
           @mode="setMode(s.id, $event)"
           @exited="onTerminalExited(s.id)"
           @focus-vscode="focusVscode"
         />
+        <PlainTerminal v-for="p in plainIds" v-show="p === plainId" :key="p" :term-id="p" :ticket-key="row.key" @exited="closePlain(p)" />
         <div v-if="pendingStart" class="starting">
           <div class="scard">
             <h3><Icon name="bot" :size="18" />Starting a Claude session for {{ row.key }}</h3>

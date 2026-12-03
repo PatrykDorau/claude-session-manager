@@ -75,6 +75,7 @@ export const chromeArgs = (profileDir: string, debugPort: number, url: string, w
   '--disable-background-timer-throttling',
   '--disable-backgrounding-occluded-windows',
   '--disable-renderer-backgrounding',
+  '--mute-audio',
   ...(windowName ? [`--window-name=${windowName}`] : []),
   ...(area ? [`--window-position=${area.x},${area.y}`, `--window-size=${area.width},${area.height}`] : []),
   url

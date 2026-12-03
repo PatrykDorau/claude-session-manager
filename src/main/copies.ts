@@ -8,9 +8,20 @@ export type ResumeTarget = { kind: 'attach'; attachId: string } | { kind: 'resum
 const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
 const SESSION_ID = new RegExp(`--session-id\\s+(${UUID})`, 'g')
 const RESUME_ID = new RegExp(`--resume\\s+(${UUID})`)
+const RESUME_PATH = new RegExp(`--resume\\s+"?[^\\s"]*[\\\\/](${UUID})\\.jsonl`)
+
+const respawnedId = (commandLine: string): string[] => {
+  const id = commandLine.includes('--fork-session') ? undefined : RESUME_PATH.exec(commandLine)?.[1]
+  return id ? [id] : []
+}
 
 export const runningSessionIds = (procs: ProcLine[]): Set<string> =>
-  new Set(procs.flatMap((p) => [...p.commandLine.matchAll(SESSION_ID)].map((m) => m[1])))
+  new Set(
+    procs.flatMap((p) => [
+      ...[...p.commandLine.matchAll(SESSION_ID)].map((m) => m[1]),
+      ...respawnedId(p.commandLine)
+    ])
+  )
 
 export const findCopies = (procs: ProcLine[], isKnown: (id: string) => boolean = () => false): Map<string, string> => {
   const newest = new Map<string, { id: string; startedAt: number; isKnown: boolean }>()
