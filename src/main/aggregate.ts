@@ -18,6 +18,8 @@ export interface RawSession {
   contextTokens: number | null
   stages?: Stage[]
   title?: string | null
+  isClearStart?: boolean
+  bornAtMs?: number
 }
 
 function projectName(cwd: string | null): string {
@@ -72,6 +74,36 @@ export const parseClearLink = (text: string): [string, string] | null => {
     return null
   }
 }
+
+const CLEAR_GAP_MS = 10000
+
+export const followClears =(raw: RawSession[], cleared: Map<string, string>, jobDirs: Set<string>): Map<string, string> => {
+  const byId = new Map(raw.map((r) => [r.id, r]))
+  const jobs = new Set(cleared.values())
+  const isUnlinkedJob = (r: RawSession): boolean => jobDirs.has(r.id.slice(0, 8)) && !jobs.has(r.id) && !cleared.has(r.id)
+  const ownLinks = raw.filter(isUnlinkedJob).map((r): [string, string] => [r.id, r.id])
+  const linked = new Set(cleared.keys())
+  const isSuccessor = (old: RawSession, r: RawSession): boolean =>
+    !!r.isClearStart &&
+    !linked.has(r.id) &&
+    !jobs.has(r.id) &&
+    r.cwd === old.cwd &&
+    !!r.title &&
+    r.title === old.title &&
+    (r.bornAtMs ?? 0) > (old.bornAtMs ?? 0) &&
+    Math.abs((r.bornAtMs ?? 0) - old.mtimeMs) <= CLEAR_GAP_MS
+  const successorOf = (old: RawSession): RawSession | undefined =>
+    raw.filter((r) => isSuccessor(old, r)).sort((a, b) => (b.bornAtMs ?? 0) - (a.bornAtMs ?? 0))[0]
+  const follow = ([from, job]: [string, string]): [string, string] => {
+    const old = byId.get(from)
+    return [(old && successorOf(old)?.id) || from, job]
+  }
+  const isLink = ([from, job]: [string, string]): boolean => from !== job
+  return new Map([...cleared, ...ownLinks].map(follow).filter(isLink))
+}
+
+export const currentTranscriptId =(id: string, cleared: Map<string, string>): string =>
+  [...cleared].find(([, job]) => job === id)?.[0] ?? id
 
 export const mergeClearedSessions = (raw: RawSession[], cleared: Map<string, string>): RawSession[] => {
   const byId = new Map(raw.map((r) => [r.id, r]))
