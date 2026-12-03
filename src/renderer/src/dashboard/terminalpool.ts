@@ -89,7 +89,7 @@ export const startHeartbeat = (): void => {
 
 export const acquireTerminal = (sessionId: string): PooledTerminal => {
   listen()
-  const found = pool.get(sessionId)
+  const found = pool.get(currentKey(sessionId))
   if (found) {
     found.users += 1
     return found

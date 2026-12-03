@@ -183,6 +183,15 @@ describe('findTestCases', () => {
     expect(findTestCases(root, 'K-1')).toBe('new')
     expect(findTestCases(root, 'K-2')).toBeNull()
   })
+  it('also reads test-cases.md and qa-test-cases.md', () => {
+    const root = mkdtempSync(join(tmpdir(), 'tc-'))
+    mkdirSync(join(root, '11-2026', 'K-3'), { recursive: true })
+    mkdirSync(join(root, '11-2026', 'K-4'), { recursive: true })
+    writeFileSync(join(root, '11-2026', 'K-3', 'test-cases.md'), 'plural')
+    writeFileSync(join(root, '11-2026', 'K-4', 'qa-test-cases.md'), 'qa')
+    expect(findTestCases(root, 'K-3')).toBe('plural')
+    expect(findTestCases(root, 'K-4')).toBe('qa')
+  })
 })
 
 describe('releaseTicket', () => {

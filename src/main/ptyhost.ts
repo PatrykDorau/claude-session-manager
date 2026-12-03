@@ -28,6 +28,11 @@ export const createPtyHost = (send: (channel: string, ...args: unknown[]) => voi
   const inputAt = new Map<string, number>()
   const useAt = new Map<string, number>()
   const keyOf = new Map<IPty, string>()
+  const aliases = new Map<string, string>()
+  const liveKey = (sessionId: string): string => (ptys.has(sessionId) ? sessionId : (aliases.get(sessionId) ?? sessionId))
+  const dropAliasesTo = (key: string): void => {
+    for (const [from, to] of aliases) if (to === key) aliases.delete(from)
+  }
 
   const sendData = (id: string, data: string): void => send('pty-data', id, data)
   const batcher = createPtyBatcher(sendData)
@@ -39,6 +44,7 @@ export const createPtyHost = (send: (channel: string, ...args: unknown[]) => voi
     outputAt.delete(sessionId)
     inputAt.delete(sessionId)
     useAt.delete(sessionId)
+    dropAliasesTo(sessionId)
     if (p) keyOf.delete(p)
     try {
       p?.kill()
@@ -67,34 +73,37 @@ export const createPtyHost = (send: (channel: string, ...args: unknown[]) => voi
       outputAt.delete(key)
       inputAt.delete(key)
       useAt.delete(key)
+      dropAliasesTo(key)
       keyOf.delete(p)
       send('pty-exit', key, exitCode)
     })
   }
 
   const write = (sessionId: string, data: string): void => {
-    const p = ptys.get(sessionId)
+    const key = liveKey(sessionId)
+    const p = ptys.get(key)
     if (!p) return
-    inputAt.set(sessionId, Date.now())
-    useAt.set(sessionId, Date.now())
+    inputAt.set(key, Date.now())
+    useAt.set(key, Date.now())
     p.write(data)
   }
 
   const touch = (sessionId: string): void => {
-    if (ptys.has(sessionId)) useAt.set(sessionId, Date.now())
+    const key = liveKey(sessionId)
+    if (ptys.has(key)) useAt.set(key, Date.now())
   }
 
   const resize = (sessionId: string, cols: number, rows: number): void => {
     touch(sessionId)
     try {
-      if (cols > 0 && rows > 0) ptys.get(sessionId)?.resize(cols, rows)
+      if (cols > 0 && rows > 0) ptys.get(liveKey(sessionId))?.resize(cols, rows)
     } catch {
       return
     }
   }
 
   const closeAll = (): void => [...ptys.keys()].forEach(close)
-  const isOpen = (sessionId: string): boolean => ptys.has(sessionId)
+  const isOpen = (sessionId: string): boolean => ptys.has(liveKey(sessionId))
   const lastOutputAt = (sessionId: string): number | null => outputAt.get(sessionId) ?? null
   const lastInputAt = (sessionId: string): number | null => inputAt.get(sessionId) ?? null
   const lastUseAt = (sessionId: string): number | null => useAt.get(sessionId) ?? null
@@ -107,6 +116,9 @@ export const createPtyHost = (send: (channel: string, ...args: unknown[]) => voi
     ptys.delete(from)
     ptys.set(to, p)
     keyOf.set(p, to)
+    aliases.delete(to)
+    for (const [alias, target] of aliases) if (target === from) aliases.set(alias, to)
+    aliases.set(from, to)
     const at = outputAt.get(from)
     outputAt.delete(from)
     if (at !== undefined) outputAt.set(to, at)

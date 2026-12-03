@@ -6,6 +6,7 @@ import {
   ticketPrefix,
   repoRoots,
   startArgs,
+  freeSessionArgs,
   claudeExeCandidates,
   attachCommand,
   repoForProject,
@@ -109,6 +110,13 @@ describe('startArgs', () => {
   it('creates the worktree unless it already exists', () => {
     expect(startArgs('A-1', 'go', false)).toEqual(['--bg', '--worktree', 'A-1', '--name', 'A-1', 'go'])
     expect(startArgs('A-1', 'go', true)).toEqual(['--bg', '--name', 'A-1', 'go'])
+  })
+})
+
+describe('freeSessionArgs', () => {
+  it('starts a background session with the prompt and names it only when a name is given', () => {
+    expect(freeSessionArgs('go', 'notes')).toEqual(['--bg', '--name', 'notes', 'go'])
+    expect(freeSessionArgs('go', '  ')).toEqual(['--bg', 'go'])
   })
 })
 

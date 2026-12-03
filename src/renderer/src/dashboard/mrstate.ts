@@ -201,6 +201,15 @@ export const useMrState = (row: Ref<MrRow>, myName: Ref<string | null | undefine
     }
     if (await runReview({ kind: 'edit-text', title: titleText.value.trim() })) isTitleEditing.value = false
   }
+  const isDescEditing = ref(false)
+  const descText = ref('')
+  const startDescEdit = (): void => {
+    descText.value = overview.value?.description ?? ''
+    isDescEditing.value = true
+  }
+  const saveDesc = async (): Promise<void> => {
+    if (await runReview({ kind: 'edit-text', description: descText.value })) isDescEditing.value = false
+  }
   const commentable = ref<MrCommentable | null>(null)
   let shownFile: { path: string; folder: string | null; isReadOnly: boolean } | null = null
   const checkCommentable = async (path: string, folder: string | null, isReadOnly: boolean): Promise<void> => {
@@ -285,6 +294,10 @@ export const useMrState = (row: Ref<MrRow>, myName: Ref<string | null | undefine
     titleText,
     startTitleEdit,
     saveTitle,
+    isDescEditing,
+    descText,
+    startDescEdit,
+    saveDesc,
     commentable,
     checkCommentable,
     recheckCommentable,

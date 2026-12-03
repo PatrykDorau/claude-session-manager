@@ -175,7 +175,19 @@ export interface ClaudeProcess {
   startedAt: number
 }
 
-export const claudeProcesses = (): Promise<ClaudeProcess[]> => {
+export const coalesced = <T>(run: () => Promise<T>): (() => Promise<T>) => {
+  let inFlight: Promise<T> | null = null
+  const clear = (): void => {
+    inFlight = null
+  }
+  const shared = (): Promise<T> => {
+    if (!inFlight) inFlight = run().finally(clear)
+    return inFlight
+  }
+  return shared
+}
+
+const scanClaudeProcesses = (): Promise<ClaudeProcess[]> => {
   const ps =
     "ConvertTo-Json -Compress @(Get-CimInstance Win32_Process -Filter \"Name='claude.exe'\" | ForEach-Object { @{ p = $_.ProcessId; c = [string]$_.CommandLine; s = $(if ($_.CreationDate) { $_.CreationDate.ToFileTimeUtc() } else { 0 }) } })"
   return new Promise((resolve) => {
@@ -193,6 +205,8 @@ export const claudeProcesses = (): Promise<ClaudeProcess[]> => {
     })
   })
 }
+
+export const claudeProcesses = coalesced(scanClaudeProcesses)
 
 export async function runningResumeIds(): Promise<Set<string>> {
   return new Set(extractResumeIds((await claudeProcesses()).map((p) => p.commandLine)))

@@ -1,3 +1,9 @@
+<script lang="ts">
+import type { ReleaseRow as CachedRow } from '../types'
+
+let lastRows: CachedRow[] = []
+</script>
+
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import type { TaskRow } from '../taskview'
@@ -10,7 +16,7 @@ const emit = defineEmits<{ select: [key: string] }>()
 
 const STAGE_LABEL: Record<ReleaseStage, string> = { ready: 'Ready', unfinished: 'Release unfinished', waiting: 'Waiting' }
 
-const releaseRows = ref<ReleaseRow[]>([])
+const releaseRows = ref<ReleaseRow[]>(lastRows)
 const results = ref<ReleaseResult[]>([])
 const isChecking = ref(false)
 const isReleasing = ref(false)
@@ -29,7 +35,8 @@ const candidateSignature = computed(toCandidateSignature)
 const check = async (): Promise<void> => {
   isChecking.value = true
   try {
-    releaseRows.value = await window.api.checkRelease(releaseCandidates(props.rows))
+    lastRows = await window.api.checkRelease(releaseCandidates(props.rows))
+    releaseRows.value = lastRows
   } finally {
     isChecking.value = false
   }
@@ -67,11 +74,11 @@ watch(candidateSignature, check, { immediate: true })
 
 <template>
   <div class="head">
-    <button class="all" :disabled="!releasable.length || isBusy" @click="releaseAll">Release all ready ({{ releasable.length }})</button>
-    <button class="refresh" title="Check pipelines and deploys again" :disabled="isBusy" @click="check"><Icon name="refresh" :size="14" /></button>
+    <button class="all" :disabled="!releasable.length || isReleasing" @click="releaseAll">Release all ready ({{ releasable.length }})</button>
+    <button class="refresh" :class="{ spinning: isChecking }" :title="isChecking ? 'Checking pipelines and deploys…' : 'Check pipelines and deploys again'" :disabled="isBusy" @click="check"><Icon name="refresh" :size="14" /></button>
   </div>
   <div v-for="r in results" :key="r.key" class="note" :class="{ err: r.error }">{{ resultText(r) }}</div>
-  <div v-if="isChecking" class="note">Checking…</div>
+  <div v-if="isChecking && !releaseRows.length" class="note">Checking…</div>
   <div v-else-if="!releaseRows.length" class="note">No tickets waiting for internal release</div>
   <article v-for="r in releaseRows" :key="r.key" class="tile" :class="r.stage">
     <div class="top">
@@ -85,8 +92,8 @@ watch(candidateSignature, check, { immediate: true })
       <span>{{ deploysText(c) }}</span>
     </div>
     <p v-for="b in r.blockers" :key="b" class="blocker">{{ b }}</p>
-    <button v-if="isReleasableRow(r) && r.stage === 'ready'" class="act" :disabled="isBusy" @click="releaseOne(r.key)">Release</button>
-    <button v-else-if="isReleasableRow(r) && r.stage === 'unfinished'" class="act" :disabled="isBusy" @click="releaseOne(r.key)">Finish release</button>
+    <button v-if="isReleasableRow(r) && r.stage === 'ready'" class="act" :disabled="isReleasing" @click="releaseOne(r.key)">Release</button>
+    <button v-else-if="isReleasableRow(r) && r.stage === 'unfinished'" class="act" :disabled="isReleasing" @click="releaseOne(r.key)">Finish release</button>
   </article>
 </template>
 
@@ -124,6 +131,14 @@ watch(candidateSignature, check, { immediate: true })
   background: none;
   border: none;
   cursor: pointer;
+}
+.refresh.spinning :deep(svg) {
+  animation: release-spin 1s linear infinite;
+}
+@keyframes release-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 .note {
   padding: 8px 10px;

@@ -141,15 +141,18 @@ const readDirs = (path: string): string[] => {
 
 const byNewest = (a: { mtime: number }, b: { mtime: number }): number => b.mtime - a.mtime
 
+const TEST_CASE_FILES = ['test-case.md', 'test-cases.md', 'qa-test-cases.md']
+
 export const findTestCases = (root: string, key: string): string | null => {
-  const toTestCaseFile = (month: string): { file: string; mtime: number }[] => {
-    const file = join(root, month, key, 'test-case.md')
-    try {
-      return [{ file, mtime: statSync(file).mtimeMs }]
-    } catch {
-      return []
-    }
-  }
+  const toTestCaseFile = (month: string): { file: string; mtime: number }[] =>
+    TEST_CASE_FILES.flatMap((name) => {
+      const file = join(root, month, key, name)
+      try {
+        return [{ file, mtime: statSync(file).mtimeMs }]
+      } catch {
+        return []
+      }
+    })
   const newest = readDirs(root).flatMap(toTestCaseFile).sort(byNewest)[0]
   if (!newest) return null
   try {

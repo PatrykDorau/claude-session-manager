@@ -5,10 +5,14 @@ import Icon from './Icon.vue'
 import MenuButton from './MenuButton.vue'
 
 const props = defineProps<{ row: MrRow; state: MrState; isGone: boolean; isAddressPending: boolean; openItems: MenuItem[]; part?: 'title' | 'actions' }>()
-const emit = defineEmits<{ 'address-comments': [] }>()
+const emit = defineEmits<{ 'address-comments': []; 'edit-description': [] }>()
 
-const { isMine, busyAction, overview, isDraftMr, toggleDraft, isTitleEditing, titleText, startTitleEdit, saveTitle, isRefreshingStatus, refreshStatus } = props.state
+const { isMine, busyAction, overview, isDraftMr, toggleDraft, isTitleEditing, titleText, startTitleEdit, saveTitle, isRefreshingStatus, refreshStatus, isDescEditing, startDescEdit } = props.state
 const addressComments = (): void => emit('address-comments')
+const editDescription = (): void => {
+  startDescEdit()
+  emit('edit-description')
+}
 </script>
 
 <template>
@@ -16,6 +20,7 @@ const addressComments = (): void => emit('address-comments')
     <button v-if="overview" class="linkbtn draftlink" :disabled="!!busyAction || isGone" :title="isDraftMr ? 'Remove the Draft prefix so it can be merged' : 'Mark as draft so it cannot be merged yet'" @click="toggleDraft">
       {{ isDraftMr ? 'Mark as ready' : 'Mark as draft' }}
     </button>
+    <button v-if="overview" class="linkbtn draftlink" :disabled="isGone || isDescEditing" title="Edit the merge request description" @click="editDescription">Edit description</button>
     <input
       v-if="isTitleEditing"
       v-model="titleText"

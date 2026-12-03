@@ -4,9 +4,11 @@ export type ClaudePaneMode = 'pane' | 'strip' | 'hidden'
 
 export interface ClaudePaneFlags {
   isMrCollapsed: boolean
+  isWorkCollapsed?: boolean
 }
 
 export const claudePaneMode = (tab: ClaudePaneTab, flags: ClaudePaneFlags): ClaudePaneMode => {
-  if (tab === 'work' || tab === 'server' || tab === 'ticket') return 'pane'
+  if (tab === 'work') return flags.isWorkCollapsed ? 'strip' : 'pane'
+  if (tab === 'server' || tab === 'ticket') return 'pane'
   return flags.isMrCollapsed ? 'strip' : 'pane'
 }
