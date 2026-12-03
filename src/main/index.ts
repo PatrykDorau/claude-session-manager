@@ -4284,7 +4284,11 @@ function wireSessions(win: BrowserWindow): void {
   let timer: NodeJS.Timeout | null = null
   const schedule = (): void => {
     if (timer) clearTimeout(timer)
-    timer = setTimeout(rescanAndPush, 1000)
+    timer = setTimeout(async () => {
+      await rescan()
+      await refreshDirty()
+      await pushSessions()
+    }, 1000)
   }
   let aTimer: NodeJS.Timeout | null = null
   const scheduleAgents = (): void => {
@@ -4305,6 +4309,7 @@ function wireSessions(win: BrowserWindow): void {
     void probeEnv()
     resetSentSessions()
     await rescanAndPush()
+    void refreshDirty().then(pushSessions)
     pumpQueue()
     void pushUsage()
     void refreshFinishSignals()
