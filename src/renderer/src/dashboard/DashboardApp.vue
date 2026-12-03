@@ -50,6 +50,15 @@ const selectedKey = ref<string | null>(null)
 const myMrs = ref<MyMrs>(window.api.getMyMrs())
 const selectedMrKey = ref<string | null>(null)
 const servers = ref<DevServer[]>(window.api.getServers())
+const isSessionsLoaded = ref(false)
+const isChangesReady = ref(window.api.isChangesReady())
+const isTicketsLoading = computed(() => !myTasks.value.syncedAt && !myTasks.value.error)
+const startupStep = computed(() => {
+  if (!isSessionsLoaded.value) return 'Loading sessions…'
+  if (isTicketsLoading.value) return 'Fetching Jira tickets…'
+  if (!isChangesReady.value) return 'Checking uncommitted files…'
+  return null
+})
 const localHosts = ref<LocalHost[] | null>(null)
 const HOSTS_POLL_MS = 15000
 let hostsTimer: ReturnType<typeof setTimeout> | null = null
@@ -387,7 +396,11 @@ const catchUpPolls = (): void => {
 }
 
 onMounted(() => {
-  window.api.onSessions((s) => (sessions.value = s))
+  window.api.onSessions((s) => {
+    sessions.value = s
+    isSessionsLoaded.value = true
+  })
+  window.api.onChangesReady(() => (isChangesReady.value = true))
   window.api.onTasks((t) => (tasks.value = t))
   window.api.onUsage((u) => (usage.value = u))
   window.api.onMyTasks((result) => (myTasks.value = result))
@@ -448,6 +461,7 @@ onBeforeUnmount(() => {
         <button class="iconbtn" :class="{ spinning: isRefreshing }" title="Refresh tickets and merge requests now" :disabled="isRefreshing" @click="refreshLists"><Icon name="refresh" /></button>
         <button class="iconbtn" title="Hide the list" @click="toggleList"><Icon name="panelClose" /></button>
       </header>
+      <div v-if="startupStep" class="startup"><span class="spinner" />{{ startupStep }}</div>
       <AgentList
         v-if="isTreePage"
         v-model:is-moving-only="isMovingOnly"
@@ -480,6 +494,7 @@ onBeforeUnmount(() => {
         :starred="starred"
         :selected-key="selectedKey"
         :jira-error="myTasks.error"
+        :is-loading="isTicketsLoading || !isSessionsLoaded"
         :mrs="myMrs.items"
         :my-name="myMrs.myName"
         :sessions="sessions"
@@ -675,6 +690,24 @@ onBeforeUnmount(() => {
   border: none;
   border-radius: 7px;
   cursor: pointer;
+}
+.startup {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  font-size: 12px;
+  color: var(--text-3);
+  background: var(--bg-2);
+  border-bottom: 1px solid var(--line);
+}
+.startup .spinner {
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--text-4);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: turn 0.8s linear infinite;
 }
 .iconbtn.spinning .icon {
   animation: turn 0.9s linear infinite;

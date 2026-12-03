@@ -22,6 +22,7 @@ const props = defineProps<{
   mrs?: MrRow[]
   myName?: string | null
   sessions?: Session[]
+  isLoading?: boolean
 }>()
 const emit = defineEmits<{ select: [key: string]; settings: []; 'open-mr': [key: string] }>()
 
@@ -124,6 +125,7 @@ const toggleOutside = (key: string): void => {
       {{ JIRA_HINT[jiraError] }}
       <button class="link" @click="emit('settings')">Open Settings</button>
     </div>
+    <div v-else-if="isLoading && !matching.length" class="note">Loading tickets…</div>
     <div v-else-if="!matching.length" class="note">{{ isTodayOnly ? 'No tickets worked on today' : 'No tickets match' }}</div>
 
     <div v-for="g in groups" :key="g.lane.key" class="lane" :style="{ '--lane': g.lane.color }">

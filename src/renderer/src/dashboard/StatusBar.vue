@@ -5,25 +5,45 @@ import type { DashboardPage } from './dashboard'
 import { statusCounts } from './statuscounts'
 import { ago } from '../display'
 import { onVisible, whenVisible } from './visibility'
+import type { SysStats } from '../../../main/sysstats'
 
 const props = defineProps<{ sessions: Session[]; servers: DevServer[]; myTasks: MyTasks; myMrs: MyMrs; isPanelPage: boolean; isDispatcherOpen: boolean; dispatcherCount: { total: number; isWaiting: boolean } }>()
 const emit = defineEmits<{ open: [page: DashboardPage]; dispatcher: [] }>()
 
 const isJumpKeyReady = window.api.isJumpKeyReady()
 const now = ref(Date.now())
+const sysStats = ref(window.api.getSysStats())
 let timer: ReturnType<typeof setInterval> | null = null
 let stopVisible: (() => void) | null = null
+let stopSysStats: (() => void) | null = null
 const tickNow = (): void => {
   now.value = Date.now()
+}
+const setSysStats = (stats: SysStats): void => {
+  sysStats.value = stats
 }
 onMounted(() => {
   timer = setInterval(whenVisible(tickNow), 30_000)
   stopVisible = onVisible(tickNow)
+  stopSysStats = window.api.onSysStats(setSysStats)
 })
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer)
   stopVisible?.()
+  stopSysStats?.()
 })
+const sysPills = computed(() => {
+  const stats = sysStats.value
+  if (!stats) return []
+  const pills = [
+    { label: 'CPU', value: stats.cpu },
+    { label: 'GPU', value: stats.gpu },
+    { label: 'RAM', value: stats.ram }
+  ]
+  const isKnown = (p: { label: string; value: number | null }): p is { label: string; value: number } => p.value !== null
+  return pills.filter(isKnown)
+})
+const loadLevel = (value: number): string => (value >= 85 ? 'high' : value >= 60 ? 'mid' : 'low')
 
 const counts = computed(() => statusCounts(props.sessions, props.servers))
 const syncText = (at: number | null | undefined): string => {
@@ -44,6 +64,7 @@ const syncText = (at: number | null | undefined): string => {
     <span class="item" :title="myTasks.error ?? ''"><i v-if="myTasks.error" class="err" />Jira {{ syncText(myTasks.syncedAt) }}</span>
     <span class="item" :title="myMrs.errorDetail ?? myMrs.error ?? ''"><i v-if="myMrs.error" class="err" />GitLab {{ syncText(myMrs.syncedAt) }}</span>
     <span class="grow" />
+    <span v-for="p in sysPills" :key="p.label" class="pill" :class="loadLevel(p.value)" :title="`${p.label} usage`">{{ p.label }} {{ p.value }}%</span>
     <span v-if="isJumpKeyReady" class="hint"><kbd>Ctrl+Alt+Space</kbd>next session that needs you</span>
     <button class="hint item" :class="{ on: isDispatcherOpen }" title="Open or close the dispatcher" @click="emit('dispatcher')"><kbd>Ctrl+Shift+D</kbd>dispatcher<span v-if="dispatcherCount.total" class="badge" :class="{ hot: dispatcherCount.isWaiting }">{{ dispatcherCount.total }}</span></button>
     <template v-if="isPanelPage">
@@ -124,6 +145,25 @@ button.item.on {
 .badge.hot {
   background: var(--warn);
   color: var(--bg-1);
+}
+.pill {
+  min-width: 52px;
+  padding: 0 6px;
+  border-radius: 7px;
+  font: 600 10px/14px var(--font-mono);
+  text-align: center;
+}
+.pill.low {
+  background: var(--accent-soft);
+  color: var(--ok);
+}
+.pill.mid {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.pill.high {
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 .hint {
   display: inline-flex;
