@@ -1,5 +1,14 @@
 import { describe, it, expect } from 'vitest'
-import { extractResumeIds, extractAttachIds, extractAttachPids, extractResumePids, probeCommand, mergedListHas, branchTickets, isRunningAgent, coalesced } from '../src/main/processes'
+import { extractResumeIds, extractAttachIds, extractAttachPids, extractResumePids, probeCommand, mergedListHas, branchTickets, isRunningAgent, coalesced, takeAnswer } from '../src/main/processes'
+
+describe('takeAnswer', () => {
+  it('waits until the scanner has written the end marker', () => {
+    expect(takeAnswer('[{"p":1}]')).toBeNull()
+  })
+  it('returns one answer and keeps what follows it', () => {
+    expect(takeAnswer('[{"p":1}]\r\n__SCAN_END__\r\n[]')).toEqual({ answer: '[{"p":1}]', rest: '[]' })
+  })
+})
 
 describe('coalesced', () => {
   it('shares one run between calls made while it is in flight and starts a new one after it settles', async () => {
