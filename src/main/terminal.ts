@@ -49,6 +49,19 @@ export const createOpenGuard = (): OpenGuard => {
   return { run, cancel }
 }
 
+export const NOT_ATTACHABLE = 'this session is not attachable'
+
+export const runOpen = async <T extends { error: string | null }>(
+  guard: OpenGuard,
+  id: string,
+  isAttachOnly: boolean,
+  open: (isCurrent: () => boolean) => Promise<T>
+): Promise<T> => {
+  const result = await guard.run(id, open)
+  if (isAttachOnly || result.error !== NOT_ATTACHABLE) return result
+  return guard.run(id, open)
+}
+
 const HANDOFF_MS = 60000
 
 export const isHandedOff = (handedAt: number | undefined, now: number): boolean =>

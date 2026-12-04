@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { terminalMode, attachArgs, resumeBackgroundArgs, pasteInput, STOP_TURN, createOpenGuard, isHandedOff, attachStep } from '../src/main/terminal'
+import { terminalMode, attachArgs, resumeBackgroundArgs, pasteInput, STOP_TURN, createOpenGuard, runOpen, NOT_ATTACHABLE, isHandedOff, attachStep } from '../src/main/terminal'
 
 describe('attachStep', () => {
   it('spawns an attach client only when no pty is open', () => {
@@ -77,6 +77,30 @@ describe('createOpenGuard', () => {
     const guard = createOpenGuard()
     guard.cancel('a')
     expect(await guard.run('a', async (isCurrent) => isCurrent())).toBe(true)
+  })
+})
+
+describe('runOpen', () => {
+  const later = (result: { error: string | null }): (() => Promise<{ error: string | null }>) => {
+    const openLater = async (): Promise<{ error: string | null }> => {
+      await new Promise((r) => setTimeout(r, 10))
+      return result
+    }
+    return openLater
+  }
+  it('runs a full open again when it joined an attach-only open that could not attach', async () => {
+    const guard = createOpenGuard()
+    const attachOnly = runOpen(guard, 'a', true, later({ error: NOT_ATTACHABLE }))
+    const full = runOpen(guard, 'a', false, later({ error: null }))
+    expect(await attachOnly).toEqual({ error: NOT_ATTACHABLE })
+    expect(await full).toEqual({ error: null })
+  })
+  it('keeps other errors of a joined open', async () => {
+    const guard = createOpenGuard()
+    const first = runOpen(guard, 'a', true, later({ error: 'folder missing' }))
+    const full = runOpen(guard, 'a', false, later({ error: null }))
+    await first
+    expect(await full).toEqual({ error: 'folder missing' })
   })
 })
 

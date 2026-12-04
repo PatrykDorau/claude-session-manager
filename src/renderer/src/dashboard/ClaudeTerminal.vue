@@ -78,9 +78,9 @@ const onDetach = (): void => {
 }
 shared.onDetach.add(onDetach)
 const onAttach = async (): Promise<void> => {
+  error.value = null
+  endedCode.value = null
   if (mode.value !== 'attach') {
-    error.value = null
-    endedCode.value = null
     setMode('attach')
     await nextTick()
     adopt()

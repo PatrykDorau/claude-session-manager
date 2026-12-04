@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { branchTicket } from './ticket'
 import type { ProcInfo } from './closing'
 
@@ -187,23 +187,76 @@ export const coalesced = <T>(run: () => Promise<T>): (() => Promise<T>) => {
   return shared
 }
 
-const scanClaudeProcesses = (): Promise<ClaudeProcess[]> => {
-  const ps =
-    "ConvertTo-Json -Compress @(Get-CimInstance Win32_Process -Filter \"Name='claude.exe'\" | ForEach-Object { @{ p = $_.ProcessId; c = [string]$_.CommandLine; s = $(if ($_.CreationDate) { $_.CreationDate.ToFileTimeUtc() } else { 0 }) } })"
-  return new Promise((resolve) => {
-    let out = ''
-    const p = spawn('powershell.exe', ['-NoProfile', '-Command', ps], { windowsHide: true })
-    p.stdout.on('data', (d) => (out += d.toString()))
-    p.on('error', () => resolve([]))
-    p.on('close', () => {
-      try {
-        const rows: { p: number; c: string | null; s?: number }[] = JSON.parse(out)
-        resolve(rows.map((r) => ({ pid: r.p, commandLine: r.c ?? '', startedAt: r.s ?? 0 })))
-      } catch {
-        resolve([])
-      }
-    })
+const SCAN_END = '__SCAN_END__'
+const SCAN_TIMEOUT_MS = 15_000
+const CLAUDE_SCAN =
+  "ConvertTo-Json -Compress @(Get-CimInstance Win32_Process -Filter \"Name='claude.exe'\" | ForEach-Object { @{ p = $_.ProcessId; c = [string]$_.CommandLine; s = $(if ($_.CreationDate) { $_.CreationDate.ToFileTimeUtc() } else { 0 }) } })"
+const SCAN_LOOP = `while ($null -ne [Console]::In.ReadLine()) { [Console]::WriteLine((${CLAUDE_SCAN})); [Console]::WriteLine('${SCAN_END}') }`
+
+export const takeAnswer = (buffer: string): { answer: string; rest: string } | null => {
+  const at = buffer.indexOf(SCAN_END)
+  if (at < 0) return null
+  return {
+    answer: buffer.slice(0, at).trim(),
+    rest: buffer.slice(at + SCAN_END.length).replace(/^\r?\n/, '')
+  }
+}
+
+let scanner: ChildProcessWithoutNullStreams | null = null
+let scanBuffer = ''
+let pendingScan: ((out: string | null) => void) | null = null
+
+const finishScan = (out: string | null): void => {
+  const done = pendingScan
+  pendingScan = null
+  done?.(out)
+}
+
+const startScanner = (): ChildProcessWithoutNullStreams => {
+  const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', SCAN_LOOP], {
+    windowsHide: true
   })
+  const readScan = (d: Buffer): void => {
+    scanBuffer += d.toString()
+    const taken = takeAnswer(scanBuffer)
+    if (!taken) return
+    scanBuffer = taken.rest
+    finishScan(taken.answer)
+  }
+  const dropScanner = (): void => {
+    if (scanner !== p) return
+    scanner = null
+    scanBuffer = ''
+    finishScan(null)
+  }
+  p.stdout.on('data', readScan)
+  p.stdin.on('error', dropScanner)
+  p.on('error', dropScanner)
+  p.on('exit', dropScanner)
+  return p
+}
+
+const askScanner = (): Promise<string | null> =>
+  new Promise((resolve) => {
+    scanner ??= startScanner()
+    const p = scanner
+    const timer = setTimeout(() => p.kill(), SCAN_TIMEOUT_MS)
+    const settle = (out: string | null): void => {
+      clearTimeout(timer)
+      resolve(out)
+    }
+    pendingScan = settle
+    p.stdin.write('scan\n')
+  })
+
+const scanClaudeProcesses = async (): Promise<ClaudeProcess[]> => {
+  const out = await askScanner()
+  try {
+    const rows: { p: number; c: string | null; s?: number }[] = JSON.parse(out ?? '')
+    return rows.map((r) => ({ pid: r.p, commandLine: r.c ?? '', startedAt: r.s ?? 0 }))
+  } catch {
+    return []
+  }
 }
 
 export const claudeProcesses = coalesced(scanClaudeProcesses)

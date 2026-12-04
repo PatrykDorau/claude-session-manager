@@ -32,7 +32,7 @@ import { stvOptions, webOptions, mergeEnvLocal, stvCommand, serverHost as server
 import { createConnection } from 'node:net'
 import type { LocalHost, BranchChanges, ChangedFile, ExplainFile, ReviewDoc, ServerProfile, ServerSpec } from '../renderer/src/types'
 import { runningSessionIds, findCopies, isAgentRunning, agentOwner, resumeTarget } from './copies'
-import { terminalMode, attachArgs, attachStep, resumeBackgroundArgs, pasteInput, STOP_TURN, createOpenGuard, isHandedOff, type TerminalMode } from './terminal'
+import { terminalMode, attachArgs, attachStep, resumeBackgroundArgs, pasteInput, STOP_TURN, createOpenGuard, runOpen, NOT_ATTACHABLE, isHandedOff, type TerminalMode } from './terminal'
 import { readdir, readFile } from 'node:fs/promises'
 import { join as joinPath, dirname, basename, resolve as resolvePath } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -54,7 +54,6 @@ import {
   runningResumePids,
   listAgents,
   type AgentInfo,
-  gitDirty,
   probeCommand,
   branchMergedOrGone,
   listBranchTickets,
@@ -589,9 +588,9 @@ async function refreshAgents(): Promise<void> {
   )
 }
 
-async function refreshDirty(): Promise<void> {
+async function refreshDirty(isLiveOnly = false): Promise<void> {
   const isWanted = (s: Session): boolean =>
-    !!s.projectPath && (s.isLive || !!s.ticket)
+    !!s.projectPath && (s.isLive || (!isLiveOnly && !!s.ticket))
   const folderKeyOf = (s: Session): string => normalizePath(s.projectPath)
   const wanted = new Set(lastSessions.filter(isWanted).map(folderKeyOf))
   const entries = dirtyTargets([...knownFolders.entries()], wanted, existsSync)
@@ -600,7 +599,7 @@ async function refreshDirty(): Promise<void> {
   await Promise.all(
     entries.map(async ([key, path]) => {
       const status = await runGit(path, ['status', '--porcelain'])
-      next[key] = status.isOk ? status.out.trim().length > 0 : await gitDirty(path)
+      next[key] = status.isOk && status.out.trim().length > 0
       counts[key] = status.isOk ? countChanges(status.out) : 0
     })
   )
@@ -3567,7 +3566,9 @@ const detachTerminal = (id: string): void => {
   closeOwnTerminal(id)
   sendToDashboard('pty-detached', id)
 }
-const sweepTerminals = (): void => staleTerminals(ptyHost.ids(), ptyHost.lastUseAt, Date.now()).forEach(detachTerminal)
+const lastActiveAt = (id: string): number | null =>
+  agentStatus.get(id) === 'busy' ? Date.now() : ptyHost.lastUseAt(id)
+const sweepTerminals = (): void => staleTerminals(ptyHost.ids(), lastActiveAt, Date.now()).forEach(detachTerminal)
 const rekeyTerminal = (from: string, to: string): void => {
   openGuard.cancel(from)
   ptyHost.rekey(from, to)
@@ -3642,7 +3643,7 @@ const openTerminal = (id: string, cols: number, rows: number, options: OpenOptio
     return { error: messageOf(e) }
   }
   const openNow = (isCurrent: () => boolean): Promise<OpenResult> => openTerminalNow(id, cols, rows, isCurrent, options).catch(toOpenError)
-  return openGuard.run(id, openNow)
+  return runOpen(openGuard, id, !!options.isAttachOnly, openNow)
 }
 
 const openTerminalNow = async (
@@ -3689,7 +3690,7 @@ const openTerminalNow = async (
       return { error: null }
     }
   }
-  if (isAttachOnly) return { error: 'this session is not attachable' }
+  if (isAttachOnly) return { error: NOT_ATTACHABLE }
   if (mode !== 'resume') return { error: mode === 'external' ? 'this session runs in another terminal' : 'this session is attached in VS Code' }
   const mcpConfig = s.ticket ? prepareTaskBrowser(s.ticket.toUpperCase(), s.projectPath) : null
   const out = await spawnBackground(exe, s.projectPath, taskMcpArgs(resumeBackgroundArgs(currentTranscriptId(id, clearedIds), s.name ?? s.ticket), mcpConfig))
@@ -4298,7 +4299,6 @@ function wireSessions(win: BrowserWindow): void {
     if (timer) clearTimeout(timer)
     timer = setTimeout(async () => {
       await rescan()
-      await refreshDirty()
       await pushSessions()
     }, 1000)
   }
@@ -4331,8 +4331,10 @@ function wireSessions(win: BrowserWindow): void {
   setInterval(pushSessions, 2000)
   setInterval(rescan, 10_000)
   setInterval(refreshRunning, 30_000)
-  setInterval(refreshAgents, 30_000)
-  setInterval(refreshDirty, 30_000)
+  setInterval(refreshAgents, 300_000)
+  const refreshLiveDirty = (): Promise<void> => refreshDirty(true)
+  setInterval(refreshLiveDirty, 120_000)
+  setInterval(refreshDirty, 3_600_000)
   setInterval(refreshTaskSources, 8000)
   setInterval(pushUsage, 60000)
   setInterval(sleepTick, 60_000)
