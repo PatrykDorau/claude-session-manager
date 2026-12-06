@@ -15,8 +15,8 @@ import type { MenuItem } from '../../types'
 import { search } from '@codemirror/search'
 import { searchPanel } from './searchpanel'
 import { useCodeSearch } from './useCodeSearch'
+import { useViewedFiles } from './useViewedFiles'
 import { barCells, type BarCell, type LineCounts } from './diffstat'
-import { changeSignature, isFileViewed, toggleViewed } from './viewed'
 import { importAt, wordAt, listImports, importLineOf, definitionLine, defaultExportLine, resolveImport, groupHits, peekTarget, memberSites, snippetAt } from './codenav'
 import { openTab, rememberTab, closeTab, tabScope, TAB_LIMIT, type CodeTab } from './codetabs'
 import {
@@ -181,27 +181,10 @@ const openCounts = computed(() => {
   const file = changes.value.find((c) => c.path === openPath.value) ?? branch.value?.files.find((c) => c.path === openPath.value)
   return file ? countsOf(file) : null
 })
-const viewedKey = computed(() => (branch.value ? `dash.viewed.${branch.value.branch}` : null))
-const viewed = ref<Record<string, string>>({})
-const loadViewed = (key: string | null): void => {
-  try {
-    viewed.value = key ? (JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, string>) : {}
-  } catch {
-    viewed.value = {}
-  }
-}
-watch(viewedKey, loadViewed, { immediate: true })
-const signatureOf = (file: ChangedFile): string => changeSignature(file)
-const isViewed = (file: ChangedFile): boolean => isFileViewed(viewed.value, file.path, signatureOf(file))
-const viewedCount = computed(() => changes.value.filter(isViewed).length)
-const flipViewed = (file: ChangedFile): void => {
-  viewed.value = toggleViewed(viewed.value, file.path, signatureOf(file))
-  try {
-    if (viewedKey.value) localStorage.setItem(viewedKey.value, JSON.stringify(viewed.value))
-  } catch {
-    return
-  }
-}
+const { isViewed, viewedCount, flipViewed } = useViewedFiles(
+  () => branch.value?.branch ?? null,
+  () => changes.value
+)
 const sideWidth = ref(clampSize(readSize('dash.codeSide', 280), 180, 520))
 const resizeSide = (delta: number): void => {
   sideWidth.value = clampSize(sideWidth.value + delta, 180, 520)
