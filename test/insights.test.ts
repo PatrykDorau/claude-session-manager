@@ -35,8 +35,8 @@ import {
   incidentsOf,
   capIncidents,
   COST_WEIGHTS
-} from '../src/main/insights'
-import type { Digest, Incident, Proposal } from '../src/main/insights'
+} from '../src/main/insights/insights'
+import type { Digest, Incident, Proposal } from '../src/main/insights/insights'
 
 const meta = { sessionId: 's1', project: 'proj', ticket: 'ABC-1' }
 

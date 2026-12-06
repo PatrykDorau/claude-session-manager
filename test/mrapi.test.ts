@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { fetchAllPages, createDraftNote, setDiscussionResolved, deleteNote, updateMr, publishDraftNotes, fetchVersionDiff } from '../src/main/mractions'
+import { fetchAllPages, createDraftNote, setDiscussionResolved, deleteNote, updateMr, publishDraftNotes, fetchVersionDiff } from '../src/main/gitlab/mractions'
 
 const BASE = 'https://gitlab.example'
 type Call = { url: string; init: RequestInit }

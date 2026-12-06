@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { pickTicketMr, parseMrState, parseApprovals, parseDiscussions, parseMrOverview, snippetAround, snippetFromDiff, diffRows, parseDraftNotes, draftNoteBody, recreateDraft, countCommits } from '../src/main/mractions'
+import { pickTicketMr, parseMrState, parseApprovals, parseDiscussions, parseMrOverview, snippetAround, snippetFromDiff, diffRows, parseDraftNotes, draftNoteBody, recreateDraft, countCommits } from '../src/main/gitlab/mractions'
 
 describe('countCommits', () => {
   it('counts the commits', () => {

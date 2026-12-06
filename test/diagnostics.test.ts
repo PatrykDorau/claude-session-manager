@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { formatDiagnostics } from '../src/main/diagnostics'
+import { formatDiagnostics } from '../src/main/core/diagnostics'
 
 describe('formatDiagnostics', () => {
   const base = {

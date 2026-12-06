@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { mkdtempSync, writeFileSync, appendFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { stagesFromLine, createStageScanner } from '../src/main/stages'
+import { stagesFromLine, createStageScanner } from '../src/main/sessions/stages'
 
 const skill = (name: string, args?: string): string =>
   JSON.stringify({

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseReviewDoc, reviewArgs } from '../src/main/reviewdoc'
+import { parseReviewDoc, reviewArgs } from '../src/main/tasks/reviewdoc'
 
 const sample = {
   key: 'ACAPP-3868',

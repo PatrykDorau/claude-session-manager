@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { nearestEdge, dockBounds, pickDisplay } from '../src/main/dock'
+import { nearestEdge, dockBounds, pickDisplay } from '../src/main/window/dock'
 
 const laptop = { x: 0, y: 0, width: 1920, height: 1040 }
 const right = { x: 1920, y: 0, width: 1920, height: 1040 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { resumeCommand, createSerialQueue, isFolderOpen } from '../src/main/launcher'
+import { resumeCommand, createSerialQueue, isFolderOpen } from '../src/main/terminal/launcher'
 
 describe('resumeCommand', () => {
   it('names the session after its ticket', () => {

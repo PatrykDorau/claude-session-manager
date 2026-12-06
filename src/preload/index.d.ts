@@ -26,9 +26,9 @@ import type {
   WorktreeEntry,
   WorktreeStatus
 } from '../renderer/src/types'
-import type { DayResult } from '../main/timesheet'
-import type { Routine, NewRoutine } from '../main/routines'
-import type { SysStats } from '../main/sysstats'
+import type { DayResult } from '../main/insights/timesheet'
+import type { Routine, NewRoutine } from '../main/orchestrator/routines'
+import type { SysStats } from '../main/core/sysstats'
 
 declare global {
   interface Window {
@@ -272,15 +272,15 @@ declare global {
       startReview: (key: string) => Promise<{ error: string | null; sessionId?: string }>
       startAddress: (key: string) => Promise<{ error: string | null; sessionId?: string }>
       markMrSeen: (key: string) => void
-      startJobs: (jobs: import('../main/orchestrator').JobRequest[]) => Promise<{ error: string | null }>
-      setJobAutonomy: (id: string, autonomy: import('../main/orchestrator').Autonomy) => Promise<void>
+      startJobs: (jobs: import('../main/orchestrator/orchestrator').JobRequest[]) => Promise<{ error: string | null }>
+      setJobAutonomy: (id: string, autonomy: import('../main/orchestrator/orchestrator').Autonomy) => Promise<void>
       removeJob: (id: string) => Promise<void>
       adoptSession: (sessionId: string) => Promise<{ error: string | null }>
-      setSessionAutonomy: (sessionId: string, choice: import('../main/orchestrator').AutonomyChoice) => Promise<{ error: string | null }>
+      setSessionAutonomy: (sessionId: string, choice: import('../main/orchestrator/orchestrator').AutonomyChoice) => Promise<{ error: string | null }>
       openDispatcher: () => Promise<{ error: string | null; sessionId?: string }>
       setCoordinatorOn: (isOn: boolean) => Promise<{ error: string | null }>
-      getOrchestrator: () => Promise<import('../main/orchestrator').OrchestratorState>
-      onOrchestrator: (cb: (state: import('../main/orchestrator').OrchestratorState) => void) => () => void
+      getOrchestrator: () => Promise<import('../main/orchestrator/orchestrator').OrchestratorState>
+      onOrchestrator: (cb: (state: import('../main/orchestrator/orchestrator').OrchestratorState) => void) => () => void
       setAllProjects: (isAll: boolean) => void
       getStarred: () => string[]
       setStarred: (key: string, isOn: boolean) => void

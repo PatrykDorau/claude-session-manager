@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import type { AutonomyChoice } from '../../../main/orchestrator'
+import type { AutonomyChoice } from '../../../main/orchestrator/orchestrator'
 import { useEscapeClose } from './escape'
 import AutonomyMenu from './AutonomyMenu.vue'
 import Icon from './Icon.vue'

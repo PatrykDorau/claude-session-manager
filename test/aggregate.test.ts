@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { buildSessions, computeOpen, markMissingFolders, mergeClearedSessions, parseClearLink, currentTranscriptId, followClears, type RawSession } from '../src/main/aggregate'
+import { buildSessions, computeOpen, markMissingFolders, mergeClearedSessions, parseClearLink, currentTranscriptId, followClears, type RawSession } from '../src/main/sessions/aggregate'
 
 describe('followClears', () => {
   const session = (id: string, bornAtMs: number, isClearStart: boolean, title = 'ACAPP-4144', cwd = 'C:/w/ACAPP-4144'): RawSession =>

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { branchOf, pickRestoreSource, worktreeAddArgs, worktreeRepoRoot } from '../src/main/worktreerestore'
+import { branchOf, pickRestoreSource, worktreeAddArgs, worktreeRepoRoot } from '../src/main/git/worktreerestore'
 
 describe('worktreeRepoRoot', () => {
   it('returns the repo for a backslash worktree path', () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isForbiddenRequest } from '../src/main/guard'
+import { isForbiddenRequest } from '../src/main/orchestrator/guard'
 
 const padded = `${'echo hi && '.repeat(40)}npm test && git push --force-with-lease`
 

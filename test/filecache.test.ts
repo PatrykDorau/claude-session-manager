@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { createFileCache, isSameSessions } from '../src/main/filecache'
+import { createFileCache, isSameSessions } from '../src/main/core/filecache'
 
 describe('createFileCache', () => {
   it('loads once for the same size and mtime', async () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { idleHosts, HOST_IDLE_MS } from '../src/main/hostidle'
+import { idleHosts, HOST_IDLE_MS } from '../src/main/devserver/hostidle'
 
 describe('idleHosts', () => {
   it('starts the idle clock for a host without a live session and keeps it open', () => {

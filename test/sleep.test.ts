@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
-import { pruneSlept, sessionsToSleep, sleepSession, sleptAtOf, SLEEP_HOUR_MS, type SleepCandidate } from '../src/main/sleep'
-import { nextJobState, type Job } from '../src/main/orchestrator'
+import { pruneSlept, sessionsToSleep, sleepSession, sleptAtOf, SLEEP_HOUR_MS, type SleepCandidate } from '../src/main/sessions/sleep'
+import { nextJobState, type Job } from '../src/main/orchestrator/orchestrator'
 
 const NOW = 1_000_000_000_000
 

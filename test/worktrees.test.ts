@@ -9,7 +9,7 @@ import {
   branchToDelete,
   nodeModulesAction,
   removeWorktreeFolder
-} from '../src/main/worktrees'
+} from '../src/main/git/worktrees'
 import type { Session } from '../src/renderer/src/types'
 
 function s(over: Partial<Session>): Session {

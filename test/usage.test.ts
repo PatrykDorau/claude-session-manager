@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseUsageResponse } from '../src/main/usage'
+import { parseUsageResponse } from '../src/main/core/usage'
 import { formatReset, severityColor } from '../src/renderer/src/usage'
 
 const SESSION_RESET = '2026-06-30T12:10:00.249490+00:00'

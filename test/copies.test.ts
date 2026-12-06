@@ -5,7 +5,7 @@ import {
   isAgentRunning,
   agentOwner,
   resumeTarget
-} from '../src/main/copies'
+} from '../src/main/sessions/copies'
 
 const OLD = 'a93ec47f-c243-42d8-af44-d04d02507a01'
 const NEW1 = '177d3c3d-073e-4616-803f-c5b8b8930737'

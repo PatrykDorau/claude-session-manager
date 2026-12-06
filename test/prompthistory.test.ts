@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseHistory } from '../src/main/prompthistory'
+import { parseHistory } from '../src/main/sessions/prompthistory'
 
 const line = (display: string, timestamp: number, extra: Record<string, unknown> = {}): string =>
   JSON.stringify({ display, pastedContents: {}, timestamp, project: 'C:\\r', sessionId: 's1', ...extra })

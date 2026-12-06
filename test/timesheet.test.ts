@@ -11,7 +11,7 @@ import {
   isDayCacheFresh,
   slimEntry,
   type AttentionEvent
-} from '../src/main/timesheet'
+} from '../src/main/insights/timesheet'
 
 const MIN = 60_000
 const NONE = new Set<string>()

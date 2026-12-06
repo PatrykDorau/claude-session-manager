@@ -17,7 +17,7 @@ import {
   insightsTestArgs,
   warmUpTask,
   mediaFiles
-} from '../src/main/tasks'
+} from '../src/main/tasks/tasks'
 import type { Session } from '../src/renderer/src/types'
 
 describe('attachCommand', () => {

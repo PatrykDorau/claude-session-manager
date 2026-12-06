@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { findContinuations, carryOver, launchIdsOf, linksToKnown } from '../src/main/continuation'
+import { findContinuations, carryOver, launchIdsOf, linksToKnown } from '../src/main/sessions/continuation'
 
 const A = 'aaaaaaaa-0000-4000-8000-000000000001'
 const B = 'bbbbbbbb-0000-4000-8000-000000000002'

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseWorktreeRepo, parseWorktreeRoot } from '../src/main/worktree'
+import { parseWorktreeRepo, parseWorktreeRoot } from '../src/main/git/worktree'
 
 describe('parseWorktreeRepo', () => {
   it('extracts the parent repo name from a worktree .git file', () => {

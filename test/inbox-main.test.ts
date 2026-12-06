@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { inboxReason, isAnswerCurrent, isFinishedNotifiable, finishedTransitions } from '../src/main/inbox'
+import { inboxReason, isAnswerCurrent, isFinishedNotifiable, finishedTransitions } from '../src/main/sessions/inbox'
 import { optionKey, PERMISSION_KEYS } from '../src/renderer/src/dashboard/inbox'
 
 const tool = { name: 'Bash', input: 'ls', toolUseId: 't1' }

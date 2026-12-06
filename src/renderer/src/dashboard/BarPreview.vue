@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { Job } from '../../../main/orchestrator'
+import type { Job } from '../../../main/orchestrator/orchestrator'
 import type { Session } from '../types'
 import type { CoordinatorBar } from './coordinator'
 import { renderMarkdown } from './mrhtml'

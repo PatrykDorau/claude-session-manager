@@ -9,7 +9,7 @@ import {
   ticketColor,
   type DayEdits
 } from '../src/renderer/src/dashboard/timesheet'
-import type { TicketTime } from '../src/main/timesheet'
+import type { TicketTime } from '../src/main/insights/timesheet'
 import type { Session } from '../src/renderer/src/types'
 
 const row = (ticket: string | null, hours: number): TicketTime => ({

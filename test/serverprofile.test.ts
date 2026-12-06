@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { stvOptions, webOptions, mergeEnvLocal, stvCommand, serverHost, chromeArgs, isChoiceMismatch, sideScreen } from '../src/main/serverprofile'
+import { stvOptions, webOptions, mergeEnvLocal, stvCommand, serverHost, chromeArgs, isChoiceMismatch, sideScreen } from '../src/main/devserver/serverprofile'
 
 describe('stvOptions', () => {
   it('lists tenants and environments from config/<tenant>/.env.<env>', () => {

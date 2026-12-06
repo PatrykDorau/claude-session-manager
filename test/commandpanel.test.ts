@@ -3,7 +3,7 @@ import { layoutKey, columnsKey, parseLayout, followLayout, readColumns, writeCol
 import type { MrRow, Session } from '../src/renderer/src/types'
 import type { SeenMr } from '../src/renderer/src/dashboard/commandpanel'
 import type { PickRow } from '../src/renderer/src/dashboard/orchestrator'
-import type { Job } from '../src/main/orchestrator'
+import type { Job } from '../src/main/orchestrator/orchestrator'
 
 const s = (id: string, over: Partial<Session> = {}): Session => ({ id, isLive: true, status: 'idle', lastActive: 0, continuedAs: null, ...over }) as Session
 

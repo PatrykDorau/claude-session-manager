@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { createPtyBatcher } from '../src/main/ptybatch'
+import { createPtyBatcher } from '../src/main/terminal/ptybatch'
 
 describe('createPtyBatcher', () => {
   beforeEach(() => {

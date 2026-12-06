@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { jiraApiUrl, isAccepting, descriptionText, commentUrl, parseTransitions, transitionsUrl, parseTicketDetail, parsePriority, releaseTransition } from '../src/main/jira'
+import { jiraApiUrl, isAccepting, descriptionText, commentUrl, parseTransitions, transitionsUrl, parseTicketDetail, parsePriority, releaseTransition } from '../src/main/tasks/jira'
 
 describe('jiraApiUrl', () => {
   it('derives the issue API url from a browse base (trailing slash)', () => {

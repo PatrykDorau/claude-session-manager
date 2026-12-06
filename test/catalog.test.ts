@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { parseFrontmatter, buildCatalog, isInsideDir, readCatalogItem } from '../src/main/catalog'
+import { parseFrontmatter, buildCatalog, isInsideDir, readCatalogItem } from '../src/main/tasks/catalog'
 
 describe('parseFrontmatter', () => {
   it('reads meta and body', () => {

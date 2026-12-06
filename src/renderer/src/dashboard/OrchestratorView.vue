@@ -11,7 +11,7 @@ import {
   type ComponentPublicInstance
 } from 'vue'
 import type { JiraTicket, MrRow, Session } from '../types'
-import { LOG_LIMIT, jobId, type Autonomy, type AutonomyChoice, type Job, type OrchestratorState } from '../../../main/orchestrator'
+import { LOG_LIMIT, jobId, type Autonomy, type AutonomyChoice, type Job, type OrchestratorState } from '../../../main/orchestrator/orchestrator'
 import { activityFeed, activityTone, attentionCount, autonomyOfChoice, choiceOf, choiceOfAutonomy, mrPickRows, repoChoices, stateLabel, ticketPickRows, type PickRow } from './orchestrator'
 import {
   cellKey,

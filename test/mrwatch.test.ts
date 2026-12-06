@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isBotUser, newCommentsPrompt, newHumanNotes, ownMrsToWatch, parseBots, parseMrKey, watchAction, watchStep } from '../src/main/mrwatch'
+import { isBotUser, newCommentsPrompt, newHumanNotes, ownMrsToWatch, parseBots, parseMrKey, watchAction, watchStep } from '../src/main/gitlab/mrwatch'
 
 const note = (id: number, username: string, system = false) => ({ id, system, author: { username } })
 

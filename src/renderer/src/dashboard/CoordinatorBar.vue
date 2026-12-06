@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Autonomy } from '../../../main/orchestrator'
+import type { Autonomy } from '../../../main/orchestrator/orchestrator'
 import { GATE_LABELS, stageState, type BarStatus, type BarStep, type CoordinatorBar } from './coordinator'
 import type { IconName } from './icons'
 import Icon from './Icon.vue'

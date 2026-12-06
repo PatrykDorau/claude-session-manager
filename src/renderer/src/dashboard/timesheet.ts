@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import type { TicketTime } from '../../../main/timesheet'
+import type { TicketTime } from '../../../main/insights/timesheet'
 import type { Session, TicketDetail } from '../types'
 import { identityOf, type CellLook, type Identity } from './commandpanel'
 

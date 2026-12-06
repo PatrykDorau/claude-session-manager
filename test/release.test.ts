@@ -2,9 +2,9 @@ import { describe, it, expect } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { parseReleaseMrs, parsePipeline, parseDeploys, releaseBlockers, releaseStage, internalTestingTransition, markdownToJira, findTestCases, releaseTicket, isCommentPosted, isReleasable } from '../src/main/release'
-import type { ReleaseDeps } from '../src/main/release'
-import type { JiraTransition } from '../src/main/jira'
+import { parseReleaseMrs, parsePipeline, parseDeploys, releaseBlockers, releaseStage, internalTestingTransition, markdownToJira, findTestCases, releaseTicket, isCommentPosted, isReleasable } from '../src/main/gitlab/release'
+import type { ReleaseDeps } from '../src/main/gitlab/release'
+import type { JiraTransition } from '../src/main/tasks/jira'
 import type { ReleaseCheck, ReleaseMr, ReleaseRow } from '../src/renderer/src/types'
 
 const mr = (over: Partial<ReleaseMr> = {}): ReleaseMr => ({ iid: 12, projectId: 1, state: 'merged', title: 'ACWEB-2388 x', url: 'u', targetBranch: 'develop', mergeSha: 'abc', mergedAt: 'd', ...over })

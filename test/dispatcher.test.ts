@@ -22,9 +22,9 @@ import {
   waitingEvent,
   type DispatchEvent,
   type SessionEventInput
-} from '../src/main/dispatcher'
-import type { Job } from '../src/main/orchestrator'
-import { parseTail, pendingPrompt, pendingRawInput, promptRawInput } from '../src/main/transcript'
+} from '../src/main/orchestrator/dispatcher'
+import type { Job } from '../src/main/orchestrator/orchestrator'
+import { parseTail, pendingPrompt, pendingRawInput, promptRawInput } from '../src/main/sessions/transcript'
 import type { PendingPrompt, PendingTool, PromptQuestion } from '../src/renderer/src/types'
 
 const makeJob = (overrides: Partial<Job> = {}): Job => ({

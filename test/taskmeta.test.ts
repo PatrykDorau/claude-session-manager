@@ -8,7 +8,7 @@ import {
   isCompletedStatus,
   isRejectedStatus,
   isTestingStatus
-} from '../src/main/taskmeta'
+} from '../src/main/tasks/taskmeta'
 
 describe('findTaskFolder', () => {
   it('picks the newest month, dir or file', () => {

@@ -10,7 +10,7 @@ vi.mock('node-pty', () => ({
   }))
 }))
 
-import { createPtyHost } from '../src/main/ptyhost'
+import { createPtyHost } from '../src/main/terminal/ptyhost'
 
 describe('ptyhost lastInputAt', () => {
   it('is set by write and cleared by close', () => {

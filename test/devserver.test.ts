@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { createServer, type Server } from 'node:net'
-import { pickPort, serverCommand, bashCandidates, isPortFree, DEFAULT_SERVER_COMMAND } from '../src/main/devserver'
+import { pickPort, serverCommand, bashCandidates, isPortFree, DEFAULT_SERVER_COMMAND } from '../src/main/devserver/devserver'
 
 const listenOn = (host: string): Promise<{ server: Server; port: number }> =>
   new Promise((resolve, reject) => {

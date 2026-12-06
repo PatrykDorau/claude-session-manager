@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { join } from 'node:path'
 import { parse } from 'jsonc-parser'
-import { profileDirFor, profileName, layoutStatus, applyLayoutConfig, RESUME_FILE_NAME, LAYOUT } from '../src/main/vscodeconfig'
+import { profileDirFor, profileName, layoutStatus, applyLayoutConfig, RESUME_FILE_NAME, LAYOUT } from '../src/main/terminal/vscodeconfig'
 
 const storage = (workspaces: Record<string, string>): string =>
   JSON.stringify({ profileAssociations: { workspaces } })

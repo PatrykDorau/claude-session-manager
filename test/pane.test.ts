@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { choosePane } from '../src/main/pane'
+import { choosePane } from '../src/main/window/pane'
 
 const F = 'C:\\P\\app'
 

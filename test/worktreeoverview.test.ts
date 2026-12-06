@@ -9,7 +9,7 @@ import {
   parseJiraStatus,
   createLimiter,
   type FinishInput
-} from '../src/main/worktreeoverview'
+} from '../src/main/git/worktreeoverview'
 
 const done = (over: Partial<FinishInput> = {}): FinishInput => ({
   mrState: 'merged',

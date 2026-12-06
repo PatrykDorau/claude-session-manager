@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { serverAction, userStoppedMessage, keptStoppedMessage, createStartRequests, START_REQUEST_MS, userStartAnswer, waitingAgentReply } from '../src/main/serverguard'
+import { serverAction, userStoppedMessage, keptStoppedMessage, createStartRequests, START_REQUEST_MS, userStartAnswer, waitingAgentReply } from '../src/main/devserver/serverguard'
 
 describe('serverAction', () => {
   it('lets a session start the server after the user stopped it', () => {

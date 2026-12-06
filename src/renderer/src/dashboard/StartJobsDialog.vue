@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import type { JiraTicket, MrRow, Session } from '../types'
-import type { Autonomy } from '../../../main/orchestrator'
+import type { Autonomy } from '../../../main/orchestrator/orchestrator'
 import { ticketPickRows, mrPickRows, liveLast, repoChoices, autonomyOfChoice, choiceOfAutonomy, type PickRow } from './orchestrator'
 import { splitTag } from '../taskview'
 import { reviewLabel } from './mrs'

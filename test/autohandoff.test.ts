@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isHandoffDue, autoHandoffArgs } from '../src/main/autohandoff'
+import { isHandoffDue, autoHandoffArgs } from '../src/main/orchestrator/autohandoff'
 
 const now = 10_000_000_000
 const MIN = 60_000

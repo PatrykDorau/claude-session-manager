@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseHandoffSize } from '../src/main/handoffsize'
+import { parseHandoffSize } from '../src/main/orchestrator/handoffsize'
 
 describe('parseHandoffSize', () => {
   it('reads size and risk from the Rozmiar line', () => {

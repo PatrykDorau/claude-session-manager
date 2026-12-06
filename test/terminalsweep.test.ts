@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { staleTerminals, TERMINAL_IDLE_MS, MAX_OPEN_TERMINALS } from '../src/main/terminalsweep'
+import { staleTerminals, TERMINAL_IDLE_MS, MAX_OPEN_TERMINALS } from '../src/main/terminal/terminalsweep'
 
 const NOW = 1_000_000_000
 const MINUTE = 60_000

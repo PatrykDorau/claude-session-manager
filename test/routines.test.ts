@@ -6,7 +6,7 @@ import {
   parseRunResult,
   parseRoutines,
   setEnabledPrompt
-} from '../src/main/routines'
+} from '../src/main/orchestrator/routines'
 
 describe('routineArgs', () => {
   it('runs a lean haiku session that can only call RemoteTrigger', () => {

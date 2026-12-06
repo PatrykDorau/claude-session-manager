@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { clearInheritedSessionMarker } from '../src/main/env'
+import { clearInheritedSessionMarker } from '../src/main/core/env'
 
 describe('clearInheritedSessionMarker', () => {
   it('removes the Claude Code child-session marker and keeps everything else', () => {

@@ -5,13 +5,13 @@ import { tmpdir } from 'node:os'
 
 const parseTailSpy = vi.hoisted(() => vi.fn())
 
-vi.mock('../src/main/transcript', async (importOriginal) => {
-  const original = await importOriginal<typeof import('../src/main/transcript')>()
+vi.mock('../src/main/sessions/transcript', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../src/main/sessions/transcript')>()
   parseTailSpy.mockImplementation(original.parseTail)
   return { ...original, parseTail: parseTailSpy }
 })
 
-import { readHead, scanRaw } from '../src/main/scanner'
+import { readHead, scanRaw } from '../src/main/sessions/scanner'
 
 describe('readHead', () => {
   it('finds a first prompt whose line is longer than the head chunk', async () => {

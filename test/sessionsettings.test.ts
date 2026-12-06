@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { writeSessionSettings, sessionSettingsArgs, ORCHESTRATED_DENY, orchestratedDeny } from '../src/main/sessionsettings'
+import { writeSessionSettings, sessionSettingsArgs, ORCHESTRATED_DENY, orchestratedDeny } from '../src/main/sessions/sessionsettings'
 
 describe('orchestrated session settings', () => {
   it('denies MR create and update', () => {

@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch, type ComponentPublicI
 import { GridStack, type GridItemHTMLElement, type GridStackWidget } from 'gridstack'
 import 'gridstack/dist/gridstack.min.css'
 import type { Session } from '../types'
-import type { Job } from '../../../main/orchestrator'
+import type { Job } from '../../../main/orchestrator/orchestrator'
 import {
   DEFAULT_TILE,
   followLayout,

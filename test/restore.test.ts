@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { updateSnapshot, restorable, restoreQueue, forgetSessions, type RestoreState } from '../src/main/restore'
+import { updateSnapshot, restorable, restoreQueue, forgetSessions, type RestoreState } from '../src/main/sessions/restore'
 
 const empty: RestoreState = { snapshot: [], pendingRemoval: {}, lastScanAt: 0 }
 const a = { id: 'a', projectPath: 'C:\\A' }

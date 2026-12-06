@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { cpuPercent, ramPercent, parseGpuLine } from '../src/main/sysstats'
+import { cpuPercent, ramPercent, parseGpuLine } from '../src/main/core/sysstats'
 
 const times = (
   user: number,

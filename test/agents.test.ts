@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseAgentMeta, summarizeAgent, agentState, agentMessages, modelTier } from '../src/main/agents'
+import { parseAgentMeta, summarizeAgent, agentState, agentMessages, modelTier } from '../src/main/sessions/agents'
 
 const line = (o: unknown): string => JSON.stringify(o)
 const assistant = (content: unknown[], at: string): string =>

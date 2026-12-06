@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { deriveStatus } from '../src/main/status'
-import { buildSessions, type RawSession } from '../src/main/aggregate'
-import { isSameSessions } from '../src/main/filecache'
+import { deriveStatus } from '../src/main/sessions/status'
+import { buildSessions, type RawSession } from '../src/main/sessions/aggregate'
+import { isSameSessions } from '../src/main/core/filecache'
 
 const now = 1_000_000
 const base = {

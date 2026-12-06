@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { parseLockFile, normalizePath } from '../src/main/lock'
+import { parseLockFile, normalizePath } from '../src/main/core/lock'
 
 describe('normalizePath', () => {
   it('lowercases drive, unifies separators, strips trailing slash', () => {

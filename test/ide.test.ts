@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { safeRelPath, parseStatus, isNoisePath, parseNameStatus, isSafeRef, worktreeForBranch, parseStatusPaths, countChanges, parseGrep, searchArgs, parseNumstat, parseRawBlobs } from '../src/main/ide'
+import { safeRelPath, parseStatus, isNoisePath, parseNameStatus, isSafeRef, worktreeForBranch, parseStatusPaths, countChanges, parseGrep, searchArgs, parseNumstat, parseRawBlobs } from '../src/main/git/ide'
 import { languageOf, buildTree } from '../src/renderer/src/dashboard/code'
 
 describe('safeRelPath', () => {

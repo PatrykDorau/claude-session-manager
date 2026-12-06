@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AutonomyChoice } from '../../../main/orchestrator'
+import type { AutonomyChoice } from '../../../main/orchestrator/orchestrator'
 import { AUTONOMY_LEVELS } from './orchestrator'
 
 defineProps<{ value: AutonomyChoice | null; isDisabled?: boolean; disabledHint?: string }>()

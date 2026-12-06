@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { answerKeystrokes } from '../src/main/answerkeys'
+import { answerKeystrokes } from '../src/main/sessions/answerkeys'
 import type { PendingPrompt, PromptQuestion } from '../src/renderer/src/types'
 
 const question = (labels: string[], isMultiSelect = false): PromptQuestion => ({

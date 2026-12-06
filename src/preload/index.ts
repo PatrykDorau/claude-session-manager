@@ -38,9 +38,9 @@ import type {
   WorktreeEntry,
   WorktreeStatus
 } from '../renderer/src/types'
-import type { DayResult } from '../main/timesheet'
-import type { Routine, NewRoutine } from '../main/routines'
-import type { SysStats } from '../main/sysstats'
+import type { DayResult } from '../main/insights/timesheet'
+import type { Routine, NewRoutine } from '../main/orchestrator/routines'
+import type { SysStats } from '../main/core/sysstats'
 
 // Custom APIs for renderer
 const api = {
@@ -431,18 +431,18 @@ const api = {
   startReview: (key: string): Promise<{ error: string | null; sessionId?: string }> => ipcRenderer.invoke('start-review', key),
   startAddress: (key: string): Promise<{ error: string | null; sessionId?: string }> => ipcRenderer.invoke('mr-start-address', key),
   markMrSeen: (key: string): void => ipcRenderer.send('mr-seen', key),
-  startJobs: (jobs: import('../main/orchestrator').JobRequest[]): Promise<{ error: string | null }> => ipcRenderer.invoke('orchestrator-start', jobs),
-  setJobAutonomy: (id: string, autonomy: import('../main/orchestrator').Autonomy): Promise<void> =>
+  startJobs: (jobs: import('../main/orchestrator/orchestrator').JobRequest[]): Promise<{ error: string | null }> => ipcRenderer.invoke('orchestrator-start', jobs),
+  setJobAutonomy: (id: string, autonomy: import('../main/orchestrator/orchestrator').Autonomy): Promise<void> =>
     ipcRenderer.invoke('orchestrator-set-autonomy', id, autonomy),
   removeJob: (id: string): Promise<void> => ipcRenderer.invoke('orchestrator-remove', id),
   adoptSession: (sessionId: string): Promise<{ error: string | null }> => ipcRenderer.invoke('orchestrator-adopt', sessionId),
-  setSessionAutonomy: (sessionId: string, choice: import('../main/orchestrator').AutonomyChoice): Promise<{ error: string | null }> =>
+  setSessionAutonomy: (sessionId: string, choice: import('../main/orchestrator/orchestrator').AutonomyChoice): Promise<{ error: string | null }> =>
     ipcRenderer.invoke('orchestrator-session-autonomy', sessionId, choice),
   openDispatcher: (): Promise<{ error: string | null; sessionId?: string }> => ipcRenderer.invoke('dispatcher-open'),
   setCoordinatorOn: (isOn: boolean): Promise<{ error: string | null }> => ipcRenderer.invoke('set-coordinator-on', isOn),
-  getOrchestrator: (): Promise<import('../main/orchestrator').OrchestratorState> => ipcRenderer.invoke('orchestrator-get'),
-  onOrchestrator: (cb: (state: import('../main/orchestrator').OrchestratorState) => void): (() => void) => {
-    const handler = (_e: unknown, state: import('../main/orchestrator').OrchestratorState): void => cb(state)
+  getOrchestrator: (): Promise<import('../main/orchestrator/orchestrator').OrchestratorState> => ipcRenderer.invoke('orchestrator-get'),
+  onOrchestrator: (cb: (state: import('../main/orchestrator/orchestrator').OrchestratorState) => void): (() => void) => {
+    const handler = (_e: unknown, state: import('../main/orchestrator/orchestrator').OrchestratorState): void => cb(state)
     ipcRenderer.on('orchestrator', handler)
     return () => {
       ipcRenderer.removeListener('orchestrator', handler)

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { ticketFromPath, isAuthorized } from '../src/main/bridge'
+import { ticketFromPath, isAuthorized } from '../src/main/orchestrator/bridge'
 
 describe('ticketFromPath', () => {
   it('reads the ticket from a task worktree folder', () => {

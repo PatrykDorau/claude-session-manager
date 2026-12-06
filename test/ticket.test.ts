@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { branchTicket, findTicket } from '../src/main/ticket'
+import { branchTicket, findTicket } from '../src/main/tasks/ticket'
 
 describe('branchTicket', () => {
   it('pulls a ticket from a branch name', () => {

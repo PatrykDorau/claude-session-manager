@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { positionForLine, withDraftTitle, commentableState, reviewConfirm, anchorPosition, explanationFiles } from '../src/main/mrreview'
+import { positionForLine, withDraftTitle, commentableState, reviewConfirm, anchorPosition, explanationFiles } from '../src/main/gitlab/mrreview'
 import { sortDrafts, draftsForThread, generalDrafts, rowsAround } from '../src/renderer/src/dashboard/mrreview'
 import type { DiffRow, MrDraftNote } from '../src/renderer/src/types'
-import { parseDraftNotes } from '../src/main/mractions'
+import { parseDraftNotes } from '../src/main/gitlab/mractions'
 
 const refs = { baseSha: 'b', startSha: 's', headSha: 'h' }
 const diff = '@@ -10,3 +10,4 @@\n a\n-b\n+B\n+C\n d\n@@ -40,2 +41,3 @@\n x\n+y\n z'

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { blobFilePath, fetchBlobText } from '../src/main/gitlab'
+import { blobFilePath, fetchBlobText } from '../src/main/gitlab/gitlab'
 
 afterEach(() => {
   vi.unstubAllGlobals()

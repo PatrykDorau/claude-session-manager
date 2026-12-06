@@ -22,29 +22,29 @@ import icon from '../../resources/icon.png?asset'
 import attentionPng from '../../resources/attention.png?asset'
 import { STAGES, type Session, type TaskMeta, type InboxItem } from '../renderer/src/types'
 import { appendFileSync, rmSync, readdirSync, existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync, createReadStream, openSync, readSync, closeSync, fstatSync, statSync, symlinkSync, type Dirent } from 'node:fs'
-import { parseTail, countTurns, lastMessages, createDetailCache, pendingRawInput, pendingPrompt, promptRawInput } from './transcript'
-import { createPtyHost } from './ptyhost'
-import { staleTerminals } from './terminalsweep'
-import { createOnDemandWriter } from './ondemandwrite'
-import { createStampedCache } from './basecache'
-import { pickPort, serverCommand, bashCandidates, isPortFree, DEFAULT_SERVER_COMMAND } from './devserver'
-import { stvOptions, webOptions, mergeEnvLocal, stvCommand, serverHost as serverHostName, chromeArgs, sideScreen, isChoiceMismatch, type StvChoice } from './serverprofile'
+import { parseTail, countTurns, lastMessages, createDetailCache, pendingRawInput, pendingPrompt, promptRawInput } from './sessions/transcript'
+import { createPtyHost } from './terminal/ptyhost'
+import { staleTerminals } from './terminal/terminalsweep'
+import { createOnDemandWriter } from './terminal/ondemandwrite'
+import { createStampedCache } from './core/basecache'
+import { pickPort, serverCommand, bashCandidates, isPortFree, DEFAULT_SERVER_COMMAND } from './devserver/devserver'
+import { stvOptions, webOptions, mergeEnvLocal, stvCommand, serverHost as serverHostName, chromeArgs, sideScreen, isChoiceMismatch, type StvChoice } from './devserver/serverprofile'
 import { createConnection } from 'node:net'
 import type { LocalHost, BranchChanges, ChangedFile, ExplainFile, ReviewDoc, ServerProfile, ServerSpec } from '../renderer/src/types'
-import { runningSessionIds, findCopies, isAgentRunning, agentOwner, resumeTarget } from './copies'
-import { terminalMode, attachArgs, attachStep, resumeBackgroundArgs, pasteInput, STOP_TURN, createOpenGuard, runOpen, NOT_ATTACHABLE, isHandedOff, type TerminalMode } from './terminal'
+import { runningSessionIds, findCopies, isAgentRunning, agentOwner, resumeTarget } from './sessions/copies'
+import { terminalMode, attachArgs, attachStep, resumeBackgroundArgs, pasteInput, STOP_TURN, createOpenGuard, runOpen, NOT_ATTACHABLE, isHandedOff, type TerminalMode } from './terminal/terminal'
 import { readdir, readFile } from 'node:fs/promises'
 import { join as joinPath, dirname, basename, resolve as resolvePath } from 'node:path'
 import { createHash } from 'node:crypto'
 import { spawn, execFile, execFileSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { release } from 'node:os'
-import { scanRaw, type ScanResult } from './scanner'
-import { isSameSessions } from './filecache'
-import { buildSessions, markMissingFolders, currentTranscriptId, type RawSession } from './aggregate'
-import { routineArgs, routineChangeArgs, LIST_PROMPT, parseRunResult, parseRoutines, createPrompt, setEnabledPrompt, type Routine, type NewRoutine } from './routines'
-import { pruneSlept, sessionsToSleep, sleepSession, sleptAtOf, type SleepCandidate } from './sleep'
-import { normalizePath } from './lock'
+import { scanRaw, type ScanResult } from './sessions/scanner'
+import { isSameSessions } from './core/filecache'
+import { buildSessions, markMissingFolders, currentTranscriptId, type RawSession } from './sessions/aggregate'
+import { routineArgs, routineChangeArgs, LIST_PROMPT, parseRunResult, parseRoutines, createPrompt, setEnabledPrompt, type Routine, type NewRoutine } from './orchestrator/routines'
+import { pruneSlept, sessionsToSleep, sleepSession, sleptAtOf, type SleepCandidate } from './sessions/sleep'
+import { normalizePath } from './core/lock'
 import {
   claudeProcesses,
   extractResumeIds,
@@ -61,11 +61,11 @@ import {
   listProcesses,
   killProcess,
   runGit
-} from './processes'
-import { detectWorktreeRepo, parseWorktreeRoot } from './worktree'
-import { branchTicket, parsePrefixes } from './ticket'
-import { fetchIssue } from './jira'
-import { computeFinished, branchKey } from './finished'
+} from './core/processes'
+import { detectWorktreeRepo, parseWorktreeRoot } from './git/worktree'
+import { branchTicket, parsePrefixes } from './tasks/ticket'
+import { fetchIssue } from './tasks/jira'
+import { computeFinished, branchKey } from './sessions/finished'
 import {
   findTaskFolder,
   folderStages,
@@ -75,17 +75,17 @@ import {
   isCompletedStatus,
   isRejectedStatus,
   isTestingStatus
-} from './taskmeta'
-import { formatDiagnostics } from './diagnostics'
-import { contextAlerts, idleAlerts } from './contextalert'
-import { parseHandoffSize, type HandoffSize } from './handoffsize'
-import { isHandoffDue, autoHandoffArgs, autoHandoffPrompt } from './autohandoff'
-import { findContinuations, carryOver, launchIdsOf, linksToKnown, type Continuations } from './continuation'
-import { parseWorkflow, parseHandoffStage, parseAgentFile, parseBoosters } from './flow'
-import { collectDigests, ensureGuide, dayStamp, parseInsights, applyProposal, isInsightsDue, dismissedList, withDismissed, latestDay, reportDay, migrateFactoryDir, aggregateDay, expiredDayFiles, recentDayFiles, isEmptyInsights, storedInsights, appliedList, withProposalStates, type InsightsProposal, type DayMetrics, type Incident } from './insights'
+} from './tasks/taskmeta'
+import { formatDiagnostics } from './core/diagnostics'
+import { contextAlerts, idleAlerts } from './sessions/contextalert'
+import { parseHandoffSize, type HandoffSize } from './orchestrator/handoffsize'
+import { isHandoffDue, autoHandoffArgs, autoHandoffPrompt } from './orchestrator/autohandoff'
+import { findContinuations, carryOver, launchIdsOf, linksToKnown, type Continuations } from './sessions/continuation'
+import { parseWorkflow, parseHandoffStage, parseAgentFile, parseBoosters } from './orchestrator/flow'
+import { collectDigests, ensureGuide, dayStamp, parseInsights, applyProposal, isInsightsDue, dismissedList, withDismissed, latestDay, reportDay, migrateFactoryDir, aggregateDay, expiredDayFiles, recentDayFiles, isEmptyInsights, storedInsights, appliedList, withProposalStates, type InsightsProposal, type DayMetrics, type Incident } from './insights/insights'
 import type { InsightsReport, FlowAgent, FlowState, FlowTicket } from '../renderer/src/types'
-import { inboxReason, isAnswerCurrent, isFinishedNotifiable, finishedTransitions } from './inbox'
-import { parseHistory, type PromptEntry } from './prompthistory'
+import { inboxReason, isAnswerCurrent, isFinishedNotifiable, finishedTransitions } from './sessions/inbox'
+import { parseHistory, type PromptEntry } from './sessions/prompthistory'
 import {
   createActivityLog,
   staleActivityFiles,
@@ -93,7 +93,7 @@ import {
   parseActivity,
   isIdleMark,
   ACTIVITY_KEEP_DAYS
-} from './activitylog'
+} from './insights/activitylog'
 import { createInterface } from 'node:readline'
 import {
   dayOf,
@@ -104,9 +104,9 @@ import {
   isDayCacheFresh,
   type AttentionEvent,
   type DayResult
-} from './timesheet'
-import { recentTranscripts } from './insights'
-import { ideDir, projectsDir, doneDir, activeDir, needsInputDir, sessionsDir, claudeRootPosix } from './paths'
+} from './insights/timesheet'
+import { recentTranscripts } from './insights/insights'
+import { ideDir, projectsDir, doneDir, activeDir, needsInputDir, sessionsDir, claudeRootPosix } from './core/paths'
 import {
   focusOrOpen,
   focusWindow,
@@ -118,16 +118,16 @@ import {
   openAgentView,
   resumeCommand,
   type ResumeKey
-} from './launcher'
+} from './terminal/launcher'
 import {
   profileDirFor,
   profileName,
   layoutStatus,
   applyLayoutConfig,
   type LayoutStatus
-} from './vscodeconfig'
-import { choosePane, type Placement } from './pane'
-import { updateSnapshot, restoreQueue, forgetSessions } from './restore'
+} from './terminal/vscodeconfig'
+import { choosePane, type Placement } from './window/pane'
+import { updateSnapshot, restoreQueue, forgetSessions } from './sessions/restore'
 import {
   closeCandidates,
   parseSessionFile,
@@ -135,19 +135,19 @@ import {
   sessionPid,
   isSessionProcess,
   type SessionFile
-} from './closing'
-import { worktreeRows, parseCount, isLinkedWorktreeGitFile, branchToDelete, nodeModulesAction, removeWorktreeFolder } from './worktrees'
-import { parseWorktreeList, ticketFromBranch, gitlabProjectPath, mrStateOf, parseJiraStatus, isWorktreeFinished, createLimiter } from './worktreeoverview'
+} from './sessions/closing'
+import { worktreeRows, parseCount, isLinkedWorktreeGitFile, branchToDelete, nodeModulesAction, removeWorktreeFolder } from './git/worktrees'
+import { parseWorktreeList, ticketFromBranch, gitlabProjectPath, mrStateOf, parseJiraStatus, isWorktreeFinished, createLimiter } from './git/worktreeoverview'
 import type { WorktreeEntry, WorktreeStatus } from '../renderer/src/types'
-import { serverAction, createStartRequests, userStartAnswer, waitingAgentReply } from './serverguard'
-import { taskContext, startPrompt, parseBgId, ticketPrefix, repoRoots, startArgs, freeSessionArgs, claudeExeCandidates, attachCommand, repoForProject, reviewArgs, addressArgs, addressFollowUp, scoreArgs, insightsTestArgs, warmUpTask, mediaFiles } from './tasks'
-import { searchIssues, fetchDescription, postComment, fetchTransitions, doTransition, fetchTicketDetail, fetchPriority, releaseTransition, unassignIssue, fetchStatus } from './jira'
-import { checkRelease, isReleasable, releaseTicket, findTestCases, type ReleaseDeps } from './release'
-import { isSafeRef, worktreeForBranch, parseStatusPaths, safeRelPath, parseStatus, isNoisePath, parseNameStatus, countChanges, parseGrep, searchArgs, parseNumstat, parseRawBlobs, type CodeMatch, type LineCounts } from './ide'
-import { parseExplainDoc, explainArgs, explainName } from './explaindoc'
-import { buildCatalog, readCatalogItem, isInsideDir } from './catalog'
-import { parseReviewDoc, reviewArgs as reviewPartsArgs, reviewName } from './reviewdoc'
-import { fetchMrsToReview, enrichMrs, forgetApprovals, fetchDiffStats, fetchMrSha, isInProjects, reviewState, approvalState, carryEnrichment, pruneApproved, sortMrs, seenShas, fetchBranchMrs } from './gitlab'
+import { serverAction, createStartRequests, userStartAnswer, waitingAgentReply } from './devserver/serverguard'
+import { taskContext, startPrompt, parseBgId, ticketPrefix, repoRoots, startArgs, freeSessionArgs, claudeExeCandidates, attachCommand, repoForProject, reviewArgs, addressArgs, addressFollowUp, scoreArgs, insightsTestArgs, warmUpTask, mediaFiles } from './tasks/tasks'
+import { searchIssues, fetchDescription, postComment, fetchTransitions, doTransition, fetchTicketDetail, fetchPriority, releaseTransition, unassignIssue, fetchStatus } from './tasks/jira'
+import { checkRelease, isReleasable, releaseTicket, findTestCases, type ReleaseDeps } from './gitlab/release'
+import { isSafeRef, worktreeForBranch, parseStatusPaths, safeRelPath, parseStatus, isNoisePath, parseNameStatus, countChanges, parseGrep, searchArgs, parseNumstat, parseRawBlobs, type CodeMatch, type LineCounts } from './git/ide'
+import { parseExplainDoc, explainArgs, explainName } from './tasks/explaindoc'
+import { buildCatalog, readCatalogItem, isInsideDir } from './tasks/catalog'
+import { parseReviewDoc, reviewArgs as reviewPartsArgs, reviewName } from './tasks/reviewdoc'
+import { fetchMrsToReview, enrichMrs, forgetApprovals, fetchDiffStats, fetchMrSha, isInProjects, reviewState, approvalState, carryEnrichment, pruneApproved, sortMrs, seenShas, fetchBranchMrs } from './gitlab/gitlab'
 import type { JiraTicket, MrFile, MrItem, MyMrs } from '../renderer/src/types'
 import {
   loadState,
@@ -164,16 +164,16 @@ import {
   visibleBounds,
   type State,
   type StartView
-} from './store'
-import { installHooks } from './hooks'
-import { migrateUserData } from './migrate'
-import { listAgentGroups, readAgentRun } from './agents'
-import { startBridge, ticketFromPath } from './bridge'
-import { idleHosts } from './hostidle'
-import { dirtyTargets, mergeDirty, isAttachedByCache } from './dirty'
-import { watchSysStats, type SysStats } from './sysstats'
-import { playwrightCliPath, pickChromePort, taskChromeProfile, writeTaskMcp, seedProfile, writeTaskMcpFile, taskMcpArgs } from './taskbrowser'
-import { writeSessionSettings, sessionSettingsArgs } from './sessionsettings'
+} from './core/store'
+import { installHooks } from './core/hooks'
+import { migrateUserData } from './core/migrate'
+import { listAgentGroups, readAgentRun } from './sessions/agents'
+import { startBridge, ticketFromPath } from './orchestrator/bridge'
+import { idleHosts } from './devserver/hostidle'
+import { dirtyTargets, mergeDirty, isAttachedByCache } from './sessions/dirty'
+import { watchSysStats, type SysStats } from './core/sysstats'
+import { playwrightCliPath, pickChromePort, taskChromeProfile, writeTaskMcp, seedProfile, writeTaskMcpFile, taskMcpArgs } from './devserver/taskbrowser'
+import { writeSessionSettings, sessionSettingsArgs } from './sessions/sessionsettings'
 import {
   fetchMrStatus,
   runMrAction,
@@ -196,16 +196,16 @@ import {
   updateMr,
   type MrAction,
   type MergeOptions
-} from './mractions'
-import { anchorPosition, withDraftTitle, commentableState, reviewConfirm, explanationFiles } from './mrreview'
+} from './gitlab/mractions'
+import { anchorPosition, withDraftTitle, commentableState, reviewConfirm, explanationFiles } from './gitlab/mrreview'
 import type { MrCommentable, MrLineAnchor, MrLinePosition, MrReviewAction, ReleaseResult, ReleaseRow } from '../renderer/src/types'
-import { clearInheritedSessionMarker } from './env'
-import { nearestEdge, dockBounds, pickDisplay } from './dock'
-import { registerAppBar, unregisterAppBar } from './appbar'
-import { fetchUsage } from './usage'
+import { clearInheritedSessionMarker } from './core/env'
+import { nearestEdge, dockBounds, pickDisplay } from './window/dock'
+import { registerAppBar, unregisterAppBar } from './window/appbar'
+import { fetchUsage } from './core/usage'
 import type { UsageResult } from '../renderer/src/types'
 import type { MissingFolder } from '../renderer/src/types'
-import { branchOf, pickRestoreSource, worktreeAddArgs, worktreeRepoRoot } from './worktreerestore'
+import { branchOf, pickRestoreSource, worktreeAddArgs, worktreeRepoRoot } from './git/worktreerestore'
 import {
   addLog,
   followSession,
@@ -240,7 +240,7 @@ import {
   type Job,
   type JobRequest,
   type SessionView
-} from './orchestrator'
+} from './orchestrator/orchestrator'
 import {
   appendEvents,
   dispatcherArgs,
@@ -265,11 +265,11 @@ import {
   type DispatchEvent,
   type SessionEventInput,
   type WaitingSession
-} from './dispatcher'
-import { decideWaiting, allowedKeys, judgePrompt, judgeArgs, parseVerdict, JUDGE_TIMEOUT_MS, type Verdict } from './judge'
-import { isForbiddenRequest } from './guard'
-import { parseBots, newHumanNotes, watchAction, watchStep, newCommentsPrompt, parseMrKey, ownMrsToWatch } from './mrwatch'
-import { fetchMyUsername, fetchMrState, fetchMrDiscussions, fetchBlobText } from './gitlab'
+} from './orchestrator/dispatcher'
+import { decideWaiting, allowedKeys, judgePrompt, judgeArgs, parseVerdict, JUDGE_TIMEOUT_MS, type Verdict } from './orchestrator/judge'
+import { isForbiddenRequest } from './orchestrator/guard'
+import { parseBots, newHumanNotes, watchAction, watchStep, newCommentsPrompt, parseMrKey, ownMrsToWatch } from './gitlab/mrwatch'
+import { fetchMyUsername, fetchMrState, fetchMrDiscussions, fetchBlobText } from './gitlab/gitlab'
 import { handoffPrompt } from '../renderer/src/dashboard/context'
 
 let mainWindow: BrowserWindow

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { computeFinished, branchKey, type FinishCtx } from '../src/main/finished'
+import { computeFinished, branchKey, type FinishCtx } from '../src/main/sessions/finished'
 
 function ctx(over: Partial<FinishCtx> = {}): FinishCtx {
   return {

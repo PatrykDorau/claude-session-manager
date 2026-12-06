@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { contextAlerts, idleAlerts } from '../src/main/contextalert'
+import { contextAlerts, idleAlerts } from '../src/main/sessions/contextalert'
 
 describe('contextAlerts', () => {
   it('notifies a session crossing the danger threshold once', () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { dirtyTargets, mergeDirty, isAttachedByCache } from '../src/main/dirty'
+import { dirtyTargets, mergeDirty, isAttachedByCache } from '../src/main/sessions/dirty'
 
 describe('dirtyTargets', () => {
   it('keeps only wanted folders', () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseWorkflow, parseHandoffStage, parseAgentFile, parseBoosters } from '../src/main/flow'
+import { parseWorkflow, parseHandoffStage, parseAgentFile, parseBoosters } from '../src/main/orchestrator/flow'
 
 const skill = [
   '## Task workflow',

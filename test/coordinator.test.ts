@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Job } from '../src/main/orchestrator'
+import type { Job } from '../src/main/orchestrator/orchestrator'
 import type { Session } from '../src/renderer/src/types'
 import {
   coordinatorBars,

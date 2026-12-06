@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import type { Session } from '../types'
-import type { Job } from '../../../main/orchestrator'
+import type { Job } from '../../../main/orchestrator/orchestrator'
 import type { CellLook, Identity } from './commandpanel'
 import PanelCell from './PanelCell.vue'
 import Icon from './Icon.vue'

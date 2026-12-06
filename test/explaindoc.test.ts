@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseExplainDoc, explainArgs, explainName } from '../src/main/explaindoc'
+import { parseExplainDoc, explainArgs, explainName } from '../src/main/tasks/explaindoc'
 
 describe('parseExplainDoc', () => {
   it('reads the flow and the changes the skill writes', () => {

@@ -1,4 +1,4 @@
-import type { Autonomy, AutonomyChoice, Job, JobKind, JobState } from '../../../main/orchestrator'
+import type { Autonomy, AutonomyChoice, Job, JobKind, JobState } from '../../../main/orchestrator/orchestrator'
 import type { MrRow } from '../types'
 
 export interface PickRow {

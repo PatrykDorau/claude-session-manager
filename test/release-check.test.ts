@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { checkRelease } from '../src/main/release'
+import { checkRelease } from '../src/main/gitlab/release'
 
 const mergedMr = { iid: 12, project_id: 7, state: 'merged', title: 'ACWEB-2388 x', web_url: 'u', target_branch: 'develop', merge_commit_sha: 'abc', merged_at: '2026-01-01T10:00:00Z' }
 const deploy = { environment: { name: 'test' }, status: 'success', deployable: { pipeline: { id: 99 } } }

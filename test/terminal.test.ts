@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { terminalMode, attachArgs, resumeBackgroundArgs, pasteInput, STOP_TURN, createOpenGuard, runOpen, NOT_ATTACHABLE, isHandedOff, attachStep } from '../src/main/terminal'
+import { terminalMode, attachArgs, resumeBackgroundArgs, pasteInput, STOP_TURN, createOpenGuard, runOpen, NOT_ATTACHABLE, isHandedOff, attachStep } from '../src/main/terminal/terminal'
 
 describe('attachStep', () => {
   it('spawns an attach client only when no pty is open', () => {

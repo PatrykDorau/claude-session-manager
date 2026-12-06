@@ -9,8 +9,8 @@ import {
   parseActivity,
   createActivityLog,
   staleActivityFiles
-} from '../src/main/activitylog'
-import { dayOf } from '../src/main/timesheet'
+} from '../src/main/insights/activitylog'
+import { dayOf } from '../src/main/insights/timesheet'
 
 const DIR = join('base', 'dir')
 

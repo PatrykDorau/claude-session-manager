@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { extractResumeIds, extractAttachIds, extractAttachPids, extractResumePids, probeCommand, mergedListHas, branchTickets, isRunningAgent, coalesced, takeAnswer } from '../src/main/processes'
+import { extractResumeIds, extractAttachIds, extractAttachPids, extractResumePids, probeCommand, mergedListHas, branchTickets, isRunningAgent, coalesced, takeAnswer } from '../src/main/core/processes'
 
 describe('takeAnswer', () => {
   it('waits until the scanner has written the end marker', () => {

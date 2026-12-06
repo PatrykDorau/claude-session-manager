@@ -10,7 +10,7 @@ import {
   type Identity
 } from './commandpanel'
 import type { IconName } from './icons'
-import type { AutonomyChoice, Job } from '../../../main/orchestrator'
+import type { AutonomyChoice, Job } from '../../../main/orchestrator/orchestrator'
 import { AUTONOMY_LEVELS, activityTone, choiceOf, stateLabel } from './orchestrator'
 import ClaudeTerminal from './ClaudeTerminal.vue'
 import ContextChip from './ContextChip.vue'

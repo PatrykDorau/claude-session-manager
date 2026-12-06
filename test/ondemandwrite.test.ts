@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { createOnDemandWriter } from '../src/main/ondemandwrite'
+import { createOnDemandWriter } from '../src/main/terminal/ondemandwrite'
 
 const deferred = (): { promise: Promise<boolean>; resolve: (value: boolean) => void } => {
   let resolve: (value: boolean) => void = vi.fn()

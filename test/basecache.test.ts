@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { createStampedCache } from '../src/main/basecache'
+import { createStampedCache } from '../src/main/core/basecache'
 
 const counter = (value: string): { compute: () => Promise<string>; calls: () => number } => {
   let count = 0

@@ -37,7 +37,7 @@ import {
   type Job,
   type OrchestratorState,
   type SessionView
-} from '../src/main/orchestrator'
+} from '../src/main/orchestrator/orchestrator'
 import { handoffPath } from '../src/renderer/src/dashboard/context'
 
 const validJob: Job = {

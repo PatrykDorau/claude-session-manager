@@ -1,5 +1,5 @@
 import type { MrRow, Session, Status } from '../types'
-import { isJobOver, jobId, type Job } from '../../../main/orchestrator'
+import { isJobOver, jobId, type Job } from '../../../main/orchestrator/orchestrator'
 import type { PickRow } from './orchestrator'
 import { findAddressSession } from './mrs'
 import { ICONS, type IconName } from './icons'

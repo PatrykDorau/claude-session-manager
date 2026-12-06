@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { PLAYWRIGHT_MCP_VERSION, playwrightCliPath, pickChromePort, claudeProjectKey, withTaskMcp, taskChromeProfile, seedProfile, writeTaskMcpFile, taskMcpArgs } from '../src/main/taskbrowser'
+import { PLAYWRIGHT_MCP_VERSION, playwrightCliPath, pickChromePort, claudeProjectKey, withTaskMcp, taskChromeProfile, seedProfile, writeTaskMcpFile, taskMcpArgs } from '../src/main/devserver/taskbrowser'
 
 describe('pickChromePort', () => {
   it('takes the lowest free port from 9301', () => {

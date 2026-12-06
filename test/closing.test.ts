@@ -6,7 +6,7 @@ import {
   killChain,
   sessionPid,
   type ProcInfo
-} from '../src/main/closing'
+} from '../src/main/sessions/closing'
 import type { Session } from '../src/renderer/src/types'
 
 function s(over: Partial<Session>): Session {

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { migrateUserData } from '../src/main/migrate'
+import { migrateUserData } from '../src/main/core/migrate'
 
 const dirs = (): { root: string; oldDir: string; newDir: string } => {
   const root = mkdtempSync(join(tmpdir(), 'mig-'))

@@ -1,5 +1,5 @@
-import type { FlowMapStep } from '../../../main/flow'
-import { isJobOver, type Autonomy, type Job, type JobState } from '../../../main/orchestrator'
+import type { FlowMapStep } from '../../../main/orchestrator/flow'
+import { isJobOver, type Autonomy, type Job, type JobState } from '../../../main/orchestrator/orchestrator'
 import type { Session, Stage, Status } from '../types'
 
 export type BarTrack = 'ticket' | 'review' | 'watch' | 'session'

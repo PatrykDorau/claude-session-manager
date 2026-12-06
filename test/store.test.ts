@@ -16,7 +16,7 @@ import {
   visibleBounds,
   DEFAULT_QUICK_ACTIONS,
   type State
-} from '../src/main/store'
+} from '../src/main/core/store'
 
 const base: State = {
   watched: [],

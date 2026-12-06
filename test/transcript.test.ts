@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { parseTranscriptHead, parseTail, countTurns, lastMessages, createDetailCache, pendingRawInput, pendingPrompt } from '../src/main/transcript'
+import { parseTranscriptHead, parseTail, countTurns, lastMessages, createDetailCache, pendingRawInput, pendingPrompt } from '../src/main/sessions/transcript'
 
 describe('parseTranscriptHead', () => {
   it('marks a transcript that /clear started', () => {

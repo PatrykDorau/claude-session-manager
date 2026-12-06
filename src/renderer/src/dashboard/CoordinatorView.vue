@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import type { JiraTicket, MrRow, Session } from '../types'
-import type { Autonomy, AutonomyChoice, Job } from '../../../main/orchestrator'
+import type { Autonomy, AutonomyChoice, Job } from '../../../main/orchestrator/orchestrator'
 import type { InboxRow } from './inbox'
 import { coordinatorBars, stageInfo, type CoordinatorBar as Bar } from './coordinator'
-import type { FlowMapStep } from '../../../main/flow'
+import type { FlowMapStep } from '../../../main/orchestrator/flow'
 import OrchestratorView from './OrchestratorView.vue'
 import DispatcherPane from './DispatcherPane.vue'
 import CoordinatorBar from './CoordinatorBar.vue'

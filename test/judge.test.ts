@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { allowedKeys, decideWaiting, judgeArgs, judgePrompt, parseVerdict } from '../src/main/judge'
+import { allowedKeys, decideWaiting, judgeArgs, judgePrompt, parseVerdict } from '../src/main/orchestrator/judge'
 import { PERMISSION_KEYS } from '../src/renderer/src/dashboard/inbox'
 import type { PendingTool } from '../src/renderer/src/types'
 

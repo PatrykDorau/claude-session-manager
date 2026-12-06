@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { mrKey, parseTodos, parseReviewMrs, mergeMrs, mentionPath, countOpenThreads, threadCounts, countApprovals, isApprovedBy, approvalState, carryEnrichment, pruneApproved, isInProjects, reviewState, sortMrs, parseDiffStats, parseMrSha, lastReplyToMe, seenShas } from '../src/main/gitlab'
+import { mrKey, parseTodos, parseReviewMrs, mergeMrs, mentionPath, countOpenThreads, threadCounts, countApprovals, isApprovedBy, approvalState, carryEnrichment, pruneApproved, isInProjects, reviewState, sortMrs, parseDiffStats, parseMrSha, lastReplyToMe, seenShas } from '../src/main/gitlab/gitlab'
 import type { MrItem, MrRow } from '../src/renderer/src/types'
 
 const mrTodo = {

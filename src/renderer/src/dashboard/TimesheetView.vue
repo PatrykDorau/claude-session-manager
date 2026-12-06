@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
-import type { DayResult } from '../../../main/timesheet'
+import type { DayResult } from '../../../main/insights/timesheet'
 import type { JiraTicket, Session } from '../types'
 import Icon from './Icon.vue'
 import { readCellLooks, readIdentities } from './commandpanel'
