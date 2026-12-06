@@ -199,8 +199,7 @@ import {
 import { anchorPosition, withDraftTitle, commentableState, reviewConfirm, explanationFiles } from './gitlab/mrreview'
 import type { MrCommentable, MrLineAnchor, MrLinePosition, MrReviewAction, ReleaseResult, ReleaseRow } from '../renderer/src/types'
 import { clearInheritedSessionMarker } from './core/env'
-import { nearestEdge, dockBounds, pickDisplay } from './window/dock'
-import { registerAppBar, unregisterAppBar } from './window/appbar'
+import { createDockController } from './window/dockcontroller'
 import { fetchUsage } from './core/usage'
 import type { UsageResult } from '../renderer/src/types'
 import type { MissingFolder } from '../renderer/src/types'
@@ -3567,92 +3566,11 @@ function removeSessionFiles(id: string): void {
   liveAgentIds.delete(id)
 }
 
-function sendDockState(): void {
-  mainWindow?.webContents.send('dock-state', {
-    isDocked: appState.dock.isDocked,
-    edge: appState.dock.edge
-  })
-}
-
-function releaseAppBar(): void {
-  if (mainWindow) unregisterAppBar(mainWindow.getNativeWindowHandle())
-}
-
-function applyDock(): void {
-  const d = appState.dock
-  if (!mainWindow || !d.isDocked) return
-  const display = pickDisplay(screen.getAllDisplays(), d.displayId, screen.getPrimaryDisplay().id)
-  let bounds = dockBounds(display.workArea, d.edge, d.width)
-  const isShown = mainWindow.isVisible() && !mainWindow.isMinimized()
-  if (appState.settings.isDockReserving && isShown) {
-    const width = dockBounds(display.bounds, d.edge, d.width).width
-    const granted = registerAppBar(
-      mainWindow.getNativeWindowHandle(),
-      d.edge,
-      screen.dipToScreenRect(null, display.bounds),
-      Math.round(width * display.scaleFactor)
-    )
-    if (granted) bounds = screen.screenToDipRect(null, granted)
-  } else releaseAppBar()
-  mainWindow.setAlwaysOnTop(appState.settings.isDockOnTop, 'screen-saver')
-  mainWindow.setBounds(bounds)
-}
-
-function setDocked(isDocked: boolean, atCursor = false): void {
-  if (!mainWindow) return
-  if (isDocked) {
-    const b = mainWindow.getBounds()
-    const display = screen.getDisplayMatching(b)
-    appState.dock = {
-      ...appState.dock,
-      isDocked: true,
-      edge: nearestEdge(b, display.workArea),
-      displayId: display.id,
-      floating: b
-    }
-    applyDock()
-  } else {
-    const f = appState.dock.floating ?? { x: 100, y: 100, width: 360, height: 500 }
-    const cursor = screen.getCursorScreenPoint()
-    appState.dock = { ...appState.dock, isDocked: false }
-    mainWindow.setAlwaysOnTop(appState.settings.alwaysOnTop, 'screen-saver')
-    const target = atCursor ? { ...f, x: Math.round(cursor.x - f.width / 2), y: cursor.y - 12 } : f
-    mainWindow.setBounds(target)
-    releaseAppBar()
-  }
-  saveState(statePath, appState)
-  sendDockState()
-}
-
-function wireDock(win: BrowserWindow): void {
-  win.on('will-resize', (e, _bounds, details) => {
-    if (!appState.dock.isDocked) return
-    const inner = appState.dock.edge === 'left' ? 'right' : 'left'
-    if (details.edge !== inner) e.preventDefault()
-  })
-  win.on('resized', () => {
-    if (!appState.dock.isDocked) return
-    appState.dock = { ...appState.dock, width: win.getBounds().width }
-    saveState(statePath, appState)
-    applyDock()
-  })
-  win.on('will-move', () => {
-    if (appState.dock.isDocked) setDocked(false, true)
-  })
-  win.on('hide', releaseAppBar)
-  win.on('minimize', releaseAppBar)
-  win.on('show', applyDock)
-  win.on('restore', applyDock)
-  let timer: NodeJS.Timeout | null = null
-  const redock = (): void => {
-    if (timer) clearTimeout(timer)
-    timer = setTimeout(applyDock, 300)
-  }
-  screen.on('display-metrics-changed', redock)
-  screen.on('display-added', redock)
-  screen.on('display-removed', redock)
-  applyDock()
-}
+const { releaseAppBar, applyDock, setDocked, wireDock } = createDockController({
+  getWindow: () => mainWindow,
+  getState: () => appState,
+  save: () => saveState(statePath, appState)
+})
 
 function applyLaunchOnStartup(on: boolean): void {
   app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] })
