@@ -105,6 +105,7 @@ import {
 } from './insights/timesheet'
 import { recentTranscripts } from './insights/insights'
 import { ideDir, projectsDir, doneDir, activeDir, needsInputDir, sessionsDir, claudeRootPosix } from './core/paths'
+import { readText, listDir } from './core/fsutil'
 import {
   focusOrOpen,
   focusWindow,
@@ -933,14 +934,6 @@ function trackRestore(sessions: Session[], isAnyWindowOpen: boolean): void {
 
 const vscodeUserDir = (): string => joinPath(process.env.APPDATA ?? '', 'Code', 'User')
 
-const readText = (file: string): string | null => {
-  try {
-    return readFileSync(file, 'utf8')
-  } catch {
-    return null
-  }
-}
-
 const storageJson = (): string =>
   readText(joinPath(vscodeUserDir(), 'globalStorage', 'storage.json')) ?? ''
 
@@ -1740,14 +1733,6 @@ const CHROME_PROFILE = 'C:\\Chrome dev session'
 const CHROME_DEBUG_PORT = 9222
 const STV_PLATFORMS = ['web', 'browser', 'tizen', 'lg', 'hisense']
 const STV_RESOLUTIONS = ['1280x720', '1920x1080']
-
-const listDir = (dir: string): string[] => {
-  try {
-    return readdirSync(dir)
-  } catch {
-    return []
-  }
-}
 
 const SERVER_KINDS: ServerProfile['kind'][] = ['stv', 'web', 'custom']
 const asServerKind = (value: unknown): ServerProfile['kind'] | null =>
