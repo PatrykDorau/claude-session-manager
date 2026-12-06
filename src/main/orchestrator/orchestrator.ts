@@ -1,5 +1,5 @@
 import type { Status } from '../../renderer/src/types'
-import { handoffPath } from '../../renderer/src/dashboard/context'
+import { handoffPath } from '../../renderer/src/dashboard/sessions/context'
 import { isDispatcherLive } from './dispatcher'
 
 export type Autonomy = 'manual' | 'autonomous' | 'routine'

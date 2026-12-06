@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { followId, followIds, isSuperseded, barTabs, roleHeadIds } from '../src/renderer/src/dashboard/follow'
+import { followId, followIds, isSuperseded, barTabs, roleHeadIds } from '../src/renderer/src/dashboard/tasks/follow'
 import type { Session } from '../src/renderer/src/types'
 
 const s = (id: string, continuedAs: string | null = null): Session => ({ id, continuedAs }) as Session

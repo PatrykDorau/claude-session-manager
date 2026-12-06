@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { EditorState, EditorSelection } from '@codemirror/state'
 import { search, SearchQuery, setSearchQuery } from '@codemirror/search'
-import { countMatches } from '../src/renderer/src/dashboard/searchpanel'
+import { countMatches } from '../src/renderer/src/dashboard/code/searchpanel'
 
 const stateWith = (doc: string, query: string, at?: [number, number]): EditorState =>
   EditorState.create({ doc, extensions: [search()] }).update({

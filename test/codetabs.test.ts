@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { openTab, rememberTab, closeTab, tabScope, TAB_LIMIT, type CodeTab } from '../src/renderer/src/dashboard/codetabs'
+import { openTab, rememberTab, closeTab, tabScope, TAB_LIMIT, type CodeTab } from '../src/renderer/src/dashboard/code/codetabs'
 
 const tab = (path: string, usedAt: number): CodeTab => ({ path, line: 1, topLine: 0, usedAt })
 

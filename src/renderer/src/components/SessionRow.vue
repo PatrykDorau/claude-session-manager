@@ -4,7 +4,7 @@ import type { Ref } from 'vue'
 import type { Session } from '../types'
 import { colorForProject } from '../filter'
 import { plainSession } from '../cards'
-import { contextLevel } from '../dashboard/context'
+import { contextLevel } from '../dashboard/sessions/context'
 
 const props = defineProps<{ session: Session; isCompact?: boolean }>()
 const colorblind = inject<Ref<boolean>>('colorblind', ref(false))

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { onVisible, whenVisible } from '../src/renderer/src/dashboard/visibility'
+import { onVisible, whenVisible } from '../src/renderer/src/dashboard/ui/visibility'
 
 const stubDocument = (isHidden: boolean): { target: EventTarget & { hidden: boolean } } => {
   const target = Object.assign(new EventTarget(), { hidden: isHidden })

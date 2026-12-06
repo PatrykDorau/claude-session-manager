@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { escapeListLabels } from '../src/renderer/src/dashboard/mermaidtext'
+import { escapeListLabels } from '../src/renderer/src/dashboard/ui/mermaidtext'
 
 describe('escapeListLabels', () => {
   it('keeps numbered and bulleted labels from turning into markdown lists', () => {

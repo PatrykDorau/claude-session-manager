@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { dayKey, isActiveToday, readFinished, finishedJson, toggleFinished, msToMidnight } from '../src/renderer/src/dashboard/workday'
+import { dayKey, isActiveToday, readFinished, finishedJson, toggleFinished, msToMidnight } from '../src/renderer/src/dashboard/timesheet/workday'
 import type { Session } from '../src/renderer/src/types'
 
 const now = new Date(2026, 10, 17, 14, 30).getTime()

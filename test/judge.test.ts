@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { allowedKeys, decideWaiting, judgeArgs, judgePrompt, parseVerdict } from '../src/main/orchestrator/judge'
-import { PERMISSION_KEYS } from '../src/renderer/src/dashboard/inbox'
+import { PERMISSION_KEYS } from '../src/renderer/src/dashboard/sessions/inbox'
 import type { PendingTool } from '../src/renderer/src/types'
 
 const bash: PendingTool = { name: 'Bash', input: 'git diff', toolUseId: 't1' }

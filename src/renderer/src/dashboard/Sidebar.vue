@@ -3,9 +3,9 @@ import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import type { UsageResult } from '../types'
 import type { DashboardPage } from './dashboard'
 import { formatReset, severityColor } from '../usage'
-import Icon from './Icon.vue'
-import type { IconName } from './icons'
-import { onVisible, whenVisible } from './visibility'
+import Icon from './ui/Icon.vue'
+import type { IconName } from './ui/icons'
+import { onVisible, whenVisible } from './ui/visibility'
 
 const props = defineProps<{
   page: DashboardPage

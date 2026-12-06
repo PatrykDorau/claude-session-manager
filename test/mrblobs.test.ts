@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseBlobLinks, blobWindow } from '../src/renderer/src/dashboard/mrblobs'
+import { parseBlobLinks, blobWindow } from '../src/renderer/src/dashboard/mr/mrblobs'
 
 const origin = 'https://gitlab.example.com'
 

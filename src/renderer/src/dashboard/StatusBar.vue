@@ -4,7 +4,7 @@ import type { DevServer, MyMrs, MyTasks, Session } from '../types'
 import type { DashboardPage } from './dashboard'
 import { statusCounts } from './statuscounts'
 import { ago } from '../display'
-import { onVisible, whenVisible } from './visibility'
+import { onVisible, whenVisible } from './ui/visibility'
 import type { SysStats } from '../../../main/core/sysstats'
 
 const props = defineProps<{ sessions: Session[]; servers: DevServer[]; myTasks: MyTasks; myMrs: MyMrs; isPanelPage: boolean; isDispatcherOpen: boolean; dispatcherCount: { total: number; isWaiting: boolean } }>()

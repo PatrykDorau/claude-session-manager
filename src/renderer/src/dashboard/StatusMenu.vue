@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import type { JiraTransition } from '../types'
-import { useEscapeClose } from './escape'
+import { useEscapeClose } from './ui/escape'
 
 const props = defineProps<{ ticketKey: string; status: string; color: string; isFromJira: boolean }>()
 

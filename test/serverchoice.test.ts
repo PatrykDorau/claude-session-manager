@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { runningChoice } from '../src/renderer/src/dashboard/serverchoice'
+import { runningChoice } from '../src/renderer/src/dashboard/servers/serverchoice'
 
 const panelChoice = { tenant: 'krs', environment: 'dev', platform: 'web', resolution: '1280x720' }
 

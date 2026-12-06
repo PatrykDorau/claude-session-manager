@@ -1,5 +1,5 @@
 import type { EChartsCoreOption } from 'echarts/core'
-import { formatCompact } from '../charts'
+import { formatCompact } from './charts'
 import {
   CHART_FONT,
   CHART_SPLIT,

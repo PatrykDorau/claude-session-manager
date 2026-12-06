@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isBotThread, isMyThread, isReplyUnseen, lastThreadReply, newReplyIds, sortThreads } from '../src/renderer/src/dashboard/mrreplies'
+import { isBotThread, isMyThread, isReplyUnseen, lastThreadReply, newReplyIds, sortThreads } from '../src/renderer/src/dashboard/mr/mrreplies'
 import type { MrDiscussion, MrNote } from '../src/renderer/src/types'
 
 const note = (id: number, extra: Partial<MrNote> = {}): MrNote => ({ id, author: 'Anna', body: 'x', createdAt: 't', isMine: false, isBot: false, ...extra })

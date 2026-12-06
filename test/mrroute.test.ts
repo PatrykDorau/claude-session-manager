@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { routeMr } from '../src/renderer/src/dashboard/mrroute'
+import { routeMr } from '../src/renderer/src/dashboard/mr/mrroute'
 import type { MrRow } from '../src/renderer/src/types'
 
 const mr = (over: Partial<MrRow>): MrRow => ({ key: 'g!1', iid: 1, ticket: 'SOF-1', author: 'me', sessionId: null, ...over }) as MrRow

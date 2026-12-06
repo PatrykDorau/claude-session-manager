@@ -3,7 +3,7 @@ import type { PendingPrompt, PendingTool, Status } from '../../renderer/src/type
 import { answerKeystrokes, type PromptAnswer } from '../sessions/answerkeys'
 import { isForbiddenDispatcherQuestion, isForbiddenPrompt, isForbiddenRequest } from './guard'
 import { JUDGEABLE_TOOLS, allowedKeys, isPlainObject } from './judge'
-import { PERMISSION_KEYS } from '../../renderer/src/dashboard/inbox'
+import { PERMISSION_KEYS } from '../../renderer/src/dashboard/sessions/inbox'
 
 export interface DispatchOption {
   key: string

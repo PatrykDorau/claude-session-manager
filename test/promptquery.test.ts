@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { searchPrompts } from '../src/renderer/src/dashboard/promptquery'
+import { searchPrompts } from '../src/renderer/src/dashboard/sessions/promptquery'
 import type { PromptEntry } from '../src/renderer/src/types'
 
 const entry = (text: string, ticket: string | null = null): PromptEntry => ({ text, at: 1, ticket, project: 'p', sessionId: null, isIncomplete: false })

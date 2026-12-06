@@ -1,5 +1,5 @@
 import type { InsightsContextBucket, InsightsMetricKey } from '../../types'
-import { formatCompact } from '../charts'
+import { formatCompact } from './charts'
 
 export type ChartSeries = { key: string; label: string; color: string }
 

@@ -392,7 +392,7 @@ export interface ExplainFile {
 export interface MenuItem {
   label: string
   hint?: string
-  icon?: import('./dashboard/icons').IconName
+  icon?: import('./dashboard/ui/icons').IconName
   isDisabled?: boolean
   run: () => void
 }

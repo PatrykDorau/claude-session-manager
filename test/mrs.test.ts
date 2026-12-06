@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { filterMrs, reviewLabel, findReviewSession, findWorkSession, findAddressSession, findMineSession, mergeHint, groupMrs, mrMark, mergedLast } from '../src/renderer/src/dashboard/mrs'
+import { filterMrs, reviewLabel, findReviewSession, findWorkSession, findAddressSession, findMineSession, mergeHint, groupMrs, mrMark, mergedLast } from '../src/renderer/src/dashboard/mr/mrs'
 import type { MrRow, Session } from '../src/renderer/src/types'
 
 describe('approvals filter and marks', () => {

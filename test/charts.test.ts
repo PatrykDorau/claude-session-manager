@@ -5,7 +5,7 @@ import {
   formatMinutes,
   markerIndexes,
   tileDelta
-} from '../src/renderer/src/dashboard/charts'
+} from '../src/renderer/src/dashboard/insights/charts'
 
 describe('charts', () => {
   it('formats numbers compactly', () => {

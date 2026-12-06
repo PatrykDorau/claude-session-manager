@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildInboxRows, buildLiveRows, dispatcherRows, nextInboxId, type InboxRow } from '../src/renderer/src/dashboard/inbox'
+import { buildInboxRows, buildLiveRows, dispatcherRows, nextInboxId, type InboxRow } from '../src/renderer/src/dashboard/sessions/inbox'
 import type { MrRow, Session } from '../src/renderer/src/types'
 
 const session = (over: Partial<Session>): Session =>

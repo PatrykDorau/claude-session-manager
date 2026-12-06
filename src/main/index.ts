@@ -270,7 +270,7 @@ import { decideWaiting, allowedKeys, judgePrompt, judgeArgs, parseVerdict, JUDGE
 import { isForbiddenRequest } from './orchestrator/guard'
 import { parseBots, newHumanNotes, watchAction, watchStep, newCommentsPrompt, parseMrKey, ownMrsToWatch } from './gitlab/mrwatch'
 import { fetchMyUsername, fetchMrState, fetchMrDiscussions, fetchBlobText } from './gitlab/gitlab'
-import { handoffPrompt } from '../renderer/src/dashboard/context'
+import { handoffPrompt } from '../renderer/src/dashboard/sessions/context'
 
 let mainWindow: BrowserWindow
 let tray: Tray

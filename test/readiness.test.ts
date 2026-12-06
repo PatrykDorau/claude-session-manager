@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { readiness } from '../src/renderer/src/dashboard/readiness'
+import { readiness } from '../src/renderer/src/dashboard/tasks/readiness'
 import type { Stage } from '../src/renderer/src/types'
 
 const all: Stage[] = ['repro', 'plan', 'impl', 'verify', 'qa', 'review']

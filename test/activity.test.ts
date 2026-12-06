@@ -3,7 +3,7 @@ import {
   FOCUS_PING_MS,
   surfaceTicket,
   startFocusPing
-} from '../src/renderer/src/dashboard/activity'
+} from '../src/renderer/src/dashboard/sessions/activity'
 
 type Surface = Parameters<typeof surfaceTicket>[0]
 

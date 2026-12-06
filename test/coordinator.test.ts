@@ -10,7 +10,7 @@ import {
   ticketStages,
   type BarStep,
   type CoordinatorBar
-} from '../src/renderer/src/dashboard/coordinator'
+} from '../src/renderer/src/dashboard/orchestrator/coordinator'
 
 const session = (patch: Partial<Session> = {}): Session => ({
   id: 's1',

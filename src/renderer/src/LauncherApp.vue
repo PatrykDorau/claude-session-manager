@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue'
-import Icon from './dashboard/Icon.vue'
+import Icon from './dashboard/ui/Icon.vue'
 
 const isRemembered = ref(false)
 const launch = (view: 'sidebar' | 'dashboard'): void => window.api.launchView(view, isRemembered.value)

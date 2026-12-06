@@ -7,7 +7,7 @@ import {
   fileCacheIdentity,
   isFreshFile,
   type CachedFile
-} from '../src/renderer/src/dashboard/codecache'
+} from '../src/renderer/src/dashboard/code/codecache'
 
 const file = (text: string, state: string | null = null): CachedFile<string> => ({
   text,

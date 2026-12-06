@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { attentionCount, ticketPickRows, mrPickRows, stateLabel, liveLast, activityFeed, activityTone, choiceOf, autonomyOfChoice } from '../src/renderer/src/dashboard/orchestrator'
+import { attentionCount, ticketPickRows, mrPickRows, stateLabel, liveLast, activityFeed, activityTone, choiceOf, autonomyOfChoice } from '../src/renderer/src/dashboard/orchestrator/orchestrator'
 import type { MrRow } from '../src/renderer/src/types'
 import type { Job } from '../src/main/orchestrator/orchestrator'
 

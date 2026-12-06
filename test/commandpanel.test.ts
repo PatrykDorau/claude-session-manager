@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { layoutKey, columnsKey, parseLayout, followLayout, readColumns, writeColumns, DEFAULT_TILE, panelSessions, lastClosedSession, followPin, resolveSession, pinnedSessions, togglePin, gridColumns, resolvePins, needsYou, parsePins, mrOfSession, startableRows, pinStarted, isDoneStatus, matchesQuery, groupByStatus, movePin, cellKey, parseCellLooks, crCandidates, sectionOf, isNewActivity, newNotesCount, readSeen, baselineSeen, markSeen, groupSections, trackWorkingSince, orderBySince, trackWaitingSince, pruneAcknowledged, formatWait, panelShortcut, assignIdentities, identityOf, IDENTITY_COLORS, IDENTITY_ICONS, IDENTITY_LETTERS, readIdentities, stageOf, matchSessions, isRecentSession } from '../src/renderer/src/dashboard/commandpanel'
+import { layoutKey, columnsKey, parseLayout, followLayout, readColumns, writeColumns, DEFAULT_TILE, panelSessions, lastClosedSession, followPin, resolveSession, pinnedSessions, togglePin, gridColumns, resolvePins, needsYou, parsePins, mrOfSession, startableRows, pinStarted, isDoneStatus, matchesQuery, groupByStatus, movePin, cellKey, parseCellLooks, crCandidates, sectionOf, isNewActivity, newNotesCount, readSeen, baselineSeen, markSeen, groupSections, trackWorkingSince, orderBySince, trackWaitingSince, pruneAcknowledged, formatWait, panelShortcut, assignIdentities, identityOf, IDENTITY_COLORS, IDENTITY_ICONS, IDENTITY_LETTERS, readIdentities, stageOf, matchSessions, isRecentSession } from '../src/renderer/src/dashboard/panel/commandpanel'
 import type { MrRow, Session } from '../src/renderer/src/types'
-import type { SeenMr } from '../src/renderer/src/dashboard/commandpanel'
-import type { PickRow } from '../src/renderer/src/dashboard/orchestrator'
+import type { SeenMr } from '../src/renderer/src/dashboard/panel/commandpanel'
+import type { PickRow } from '../src/renderer/src/dashboard/orchestrator/orchestrator'
 import type { Job } from '../src/main/orchestrator/orchestrator'
 
 const s = (id: string, over: Partial<Session> = {}): Session => ({ id, isLive: true, status: 'idle', lastActive: 0, continuedAs: null, ...over }) as Session

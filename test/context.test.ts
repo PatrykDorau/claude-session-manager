@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { contextLevel, formatContext, handoffPath, handoffPrompt, clearStartPrompt, isIdleLarge, nextClearStep, modelTag } from '../src/renderer/src/dashboard/context'
+import { contextLevel, formatContext, handoffPath, handoffPrompt, clearStartPrompt, isIdleLarge, nextClearStep, modelTag } from '../src/renderer/src/dashboard/sessions/context'
 
 const date = new Date(2026, 10, 16)
 const HOME = 'C:\\Users\\dev'

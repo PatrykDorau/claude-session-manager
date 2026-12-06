@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { Terminal } from '@xterm/xterm'
-import { attachClipboard } from '../src/renderer/src/dashboard/termclipboard'
+import { attachClipboard } from '../src/renderer/src/dashboard/terminal/termclipboard'
 
 const setup = (): { press: (init: Partial<KeyboardEvent>) => boolean; sent: string[] } => {
   let handler: (e: KeyboardEvent) => boolean = () => true

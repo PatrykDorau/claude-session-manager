@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { releaseCandidates, isReleasableRow } from '../src/renderer/src/dashboard/release'
+import { releaseCandidates, isReleasableRow } from '../src/renderer/src/dashboard/mr/release'
 import type { ReleaseRow } from '../src/renderer/src/types'
 import type { TaskRow } from '../src/renderer/src/taskview'
 

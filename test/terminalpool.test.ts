@@ -26,7 +26,7 @@ vi.mock('@xterm/addon-fit', () => {
   return { FitAddon }
 })
 
-vi.mock('../src/renderer/src/dashboard/termclipboard', () => ({ attachClipboard: vi.fn() }))
+vi.mock('../src/renderer/src/dashboard/terminal/termclipboard', () => ({ attachClipboard: vi.fn() }))
 
 const closeTerminal = vi.fn()
 const detachListeners: ((id: string) => void)[] = []
@@ -74,7 +74,7 @@ afterEach(() => {
 describe('releaseTerminal', () => {
   it('keeps the terminal and its pty when it is acquired again in the same tick', async () => {
     const { acquireTerminal, releaseTerminal } =
-      await import('../src/renderer/src/dashboard/terminalpool')
+      await import('../src/renderer/src/dashboard/terminal/terminalpool')
     const first = acquireTerminal('swap')
     first.isAttached = true
     releaseTerminal('swap')
@@ -89,7 +89,7 @@ describe('releaseTerminal', () => {
 
   it('disposes the terminal and closes its pty once the last user is gone', async () => {
     const { acquireTerminal, releaseTerminal } =
-      await import('../src/renderer/src/dashboard/terminalpool')
+      await import('../src/renderer/src/dashboard/terminal/terminalpool')
     const entry = acquireTerminal('gone')
     entry.isAttached = true
     releaseTerminal('gone')
@@ -102,7 +102,7 @@ describe('releaseTerminal', () => {
 
 describe('pty-rekey', () => {
   it('keeps the attached terminal when the view swaps the cleared id back to the old one', async () => {
-    const { acquireTerminal, releaseTerminal } = await import('../src/renderer/src/dashboard/terminalpool')
+    const { acquireTerminal, releaseTerminal } = await import('../src/renderer/src/dashboard/terminal/terminalpool')
     const entry = acquireTerminal('job')
     entry.isAttached = true
     const rekeyToCleared = (cb: (from: string, to: string) => void): void => cb('job', 'cleared')
@@ -120,7 +120,7 @@ describe('pty-rekey', () => {
 
 describe('pty-detached', () => {
   it('pty-detached marks the entry detached and keeps the terminal', async () => {
-    const { acquireTerminal, releaseTerminal } = await import('../src/renderer/src/dashboard/terminalpool')
+    const { acquireTerminal, releaseTerminal } = await import('../src/renderer/src/dashboard/terminal/terminalpool')
     const entry = acquireTerminal('slept')
     entry.isAttached = true
     const term = entry.term
@@ -141,7 +141,7 @@ describe('pty-detached', () => {
 
 describe('pool detach and attach notifications', () => {
   it('runs the entry detach callbacks and records the detach time', async () => {
-    const { acquireTerminal, releaseTerminal } = await import('../src/renderer/src/dashboard/terminalpool')
+    const { acquireTerminal, releaseTerminal } = await import('../src/renderer/src/dashboard/terminal/terminalpool')
     const entry = acquireTerminal('notify')
     entry.isAttached = true
     const onDetach = vi.fn()
@@ -156,7 +156,7 @@ describe('pool detach and attach notifications', () => {
   })
 
   it('pty-attached from the main process marks a waiting entry attached at the pty size', async () => {
-    const { acquireTerminal, releaseTerminal } = await import('../src/renderer/src/dashboard/terminalpool')
+    const { acquireTerminal, releaseTerminal } = await import('../src/renderer/src/dashboard/terminal/terminalpool')
     const entry = acquireTerminal('main-open')
     entry.isWaitingToAttach = true
     const onAttach = vi.fn()
@@ -183,7 +183,7 @@ describe('heartbeat', () => {
     vi.stubGlobal('document', { createElement: fakeElement, visibilityState: 'hidden', addEventListener })
     Object.assign(window.api, { markTerminalSeen })
     const { acquireTerminal, releaseTerminal, startHeartbeat } =
-      await import('../src/renderer/src/dashboard/terminalpool')
+      await import('../src/renderer/src/dashboard/terminal/terminalpool')
     const entry = acquireTerminal('beat')
     Object.assign(entry.element, { isConnected: true, clientWidth: 400, clientHeight: 300 })
     entry.isAttached = true
@@ -201,7 +201,7 @@ describe('heartbeat', () => {
 describe('visibleAttachedIds', () => {
   it('lists only attached terminals whose element is connected and sized', async () => {
     const { acquireTerminal, releaseTerminal, visibleAttachedIds } =
-      await import('../src/renderer/src/dashboard/terminalpool')
+      await import('../src/renderer/src/dashboard/terminal/terminalpool')
     const shown = acquireTerminal('shown')
     const hidden = acquireTerminal('hidden-tile')
     const idle = acquireTerminal('idle-tile')
@@ -223,7 +223,7 @@ describe('visibleAttachedIds', () => {
 describe('retainTerminal', () => {
   it('does nothing for a session without a pooled terminal', async () => {
     const { retainTerminal, releaseRetained } =
-      await import('../src/renderer/src/dashboard/terminalpool')
+      await import('../src/renderer/src/dashboard/terminal/terminalpool')
     retainTerminal('none')
     releaseRetained('none')
     vi.runAllTimers()
@@ -233,7 +233,7 @@ describe('retainTerminal', () => {
 
   it('keeps the pty of a retained session after its last user is gone', async () => {
     const { acquireTerminal, releaseTerminal, retainTerminal, releaseRetained } =
-      await import('../src/renderer/src/dashboard/terminalpool')
+      await import('../src/renderer/src/dashboard/terminal/terminalpool')
     const entry = acquireTerminal('hidden')
     entry.isAttached = true
     retainTerminal('hidden')
@@ -249,7 +249,7 @@ describe('retainTerminal', () => {
 
   it('keeps a terminal opened after the retain', async () => {
     const { acquireTerminal, releaseTerminal, retainTerminal, releaseRetained } =
-      await import('../src/renderer/src/dashboard/terminalpool')
+      await import('../src/renderer/src/dashboard/terminal/terminalpool')
     retainTerminal('later')
     const entry = acquireTerminal('later')
     entry.isAttached = true
@@ -263,7 +263,7 @@ describe('retainTerminal', () => {
 
   it('leaves a retained terminal that still has users to them', async () => {
     const { acquireTerminal, releaseTerminal, retainTerminal, releaseRetained } =
-      await import('../src/renderer/src/dashboard/terminalpool')
+      await import('../src/renderer/src/dashboard/terminal/terminalpool')
     const entry = acquireTerminal('used')
     entry.isAttached = true
     retainTerminal('used')

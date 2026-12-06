@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { treeCounts, filterGroups, groupLabel } from '../src/renderer/src/dashboard/agenttree'
+import { treeCounts, filterGroups, groupLabel } from '../src/renderer/src/dashboard/sessions/agenttree'
 import type { AgentGroup, AgentNode, Session } from '../src/renderer/src/types'
 
 const agent = (id: string, state: AgentNode['state']): AgentNode => ({

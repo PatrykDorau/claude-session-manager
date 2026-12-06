@@ -1,7 +1,7 @@
 import type { Autonomy } from './orchestrator'
 import { isForbiddenRequest } from './guard'
 import type { PendingTool } from '../../renderer/src/types'
-import { PERMISSION_KEYS, optionKey } from '../../renderer/src/dashboard/inbox'
+import { PERMISSION_KEYS, optionKey } from '../../renderer/src/dashboard/sessions/inbox'
 
 export type WaitingDecision = 'escalate' | 'judge'
 

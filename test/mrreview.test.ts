@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { positionForLine, withDraftTitle, commentableState, reviewConfirm, anchorPosition, explanationFiles } from '../src/main/gitlab/mrreview'
-import { sortDrafts, draftsForThread, generalDrafts, rowsAround } from '../src/renderer/src/dashboard/mrreview'
+import { sortDrafts, draftsForThread, generalDrafts, rowsAround } from '../src/renderer/src/dashboard/mr/mrreview'
 import type { DiffRow, MrDraftNote } from '../src/renderer/src/types'
 import { parseDraftNotes } from '../src/main/gitlab/mractions'
 

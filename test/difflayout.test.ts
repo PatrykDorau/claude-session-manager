@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { mapToSideA, sidesFor } from '../src/renderer/src/dashboard/difflayout'
+import { mapToSideA, sidesFor } from '../src/renderer/src/dashboard/code/difflayout'
 
 describe('mapToSideA', () => {
   const chunks = [

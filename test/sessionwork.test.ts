@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { mrListTarget, sessionWorkRows } from '../src/renderer/src/dashboard/sessionwork'
+import { mrListTarget, sessionWorkRows } from '../src/renderer/src/dashboard/sessions/sessionwork'
 import type { MrRow, Session } from '../src/renderer/src/types'
 import type { TaskRow } from '../src/renderer/src/taskview'
 

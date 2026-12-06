@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { changeSignature, isFileViewed, toggleViewed } from '../src/renderer/src/dashboard/viewed'
-import { barCells } from '../src/renderer/src/dashboard/diffstat'
+import { changeSignature, isFileViewed, toggleViewed } from '../src/renderer/src/dashboard/code/viewed'
+import { barCells } from '../src/renderer/src/dashboard/code/diffstat'
 
 describe('viewed files', () => {
   it('stays viewed only while the change is the same', () => {

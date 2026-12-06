@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { listImports, importAt, wordAt, importLineOf, definitionLine, defaultExportLine, resolveImport, hitKind, isIdentifierQuery, groupHits, peekTarget, memberSites, snippetAt } from '../src/renderer/src/dashboard/codenav'
+import { listImports, importAt, wordAt, importLineOf, definitionLine, defaultExportLine, resolveImport, hitKind, isIdentifierQuery, groupHits, peekTarget, memberSites, snippetAt } from '../src/renderer/src/dashboard/code/codenav'
 
 describe('peekTarget', () => {
   it('names the member under the cursor and skips keywords and blanks', () => {

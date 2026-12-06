@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isSideSessionName, sessionRole, roleLabel } from '../src/renderer/src/dashboard/tabs'
+import { isSideSessionName, sessionRole, roleLabel } from '../src/renderer/src/dashboard/panel/tabs'
 import type { Session } from '../src/renderer/src/types'
 
 const s = (id: string, name: string | null): Session => ({ id, name }) as Session

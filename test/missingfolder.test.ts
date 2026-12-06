@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { missingFolderText } from '../src/renderer/src/dashboard/missingfolder'
+import { missingFolderText } from '../src/renderer/src/dashboard/terminal/missingfolder'
 import type { MissingFolder } from '../src/renderer/src/types'
 
 const PATH = 'C:\\r\\.claude\\worktrees\\ACAPP-3868'

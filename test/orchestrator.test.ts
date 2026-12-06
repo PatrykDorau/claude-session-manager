@@ -38,7 +38,7 @@ import {
   type OrchestratorState,
   type SessionView
 } from '../src/main/orchestrator/orchestrator'
-import { handoffPath } from '../src/renderer/src/dashboard/context'
+import { handoffPath } from '../src/renderer/src/dashboard/sessions/context'
 
 const validJob: Job = {
   id: 'ticket:ACSHOP-1',

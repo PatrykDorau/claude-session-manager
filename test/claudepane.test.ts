@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { claudePaneMode } from '../src/renderer/src/dashboard/claudepane'
+import { claudePaneMode } from '../src/renderer/src/dashboard/panel/claudepane'
 
 const flags = { isMrCollapsed: false }
 

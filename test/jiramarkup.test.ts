@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseJiraMarkup, parseInline } from '../src/renderer/src/dashboard/jiraMarkup'
+import { parseJiraMarkup, parseInline } from '../src/renderer/src/dashboard/ui/jiraMarkup'
 
 describe('parseJiraMarkup', () => {
   it('turns headings, bullets and paragraphs into blocks', () => {

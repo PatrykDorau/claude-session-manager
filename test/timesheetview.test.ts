@@ -8,7 +8,7 @@ import {
   shiftDay,
   ticketColor,
   type DayEdits
-} from '../src/renderer/src/dashboard/timesheet'
+} from '../src/renderer/src/dashboard/timesheet/timesheet'
 import type { TicketTime } from '../src/main/insights/timesheet'
 import type { Session } from '../src/renderer/src/types'
 

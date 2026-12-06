@@ -18,7 +18,7 @@ import {
   clearSent,
   type PartProgress,
   type RemarkEntry
-} from '../src/renderer/src/dashboard/reviewparts'
+} from '../src/renderer/src/dashboard/code/reviewparts'
 import type { ReviewDoc } from '../src/renderer/src/types'
 
 const doc: ReviewDoc = {

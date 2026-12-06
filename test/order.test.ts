@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { orderRows, moveKey, splitStarred, sortByStatus } from '../src/renderer/src/dashboard/order'
+import { orderRows, moveKey, splitStarred, sortByStatus } from '../src/renderer/src/dashboard/ui/order'
 
 type Row = { key: string; isActive: boolean; priority?: string }
 const rank = (r: Row): { isActive: boolean; priority: string | undefined } => ({ isActive: r.isActive, priority: r.priority })

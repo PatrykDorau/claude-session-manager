@@ -13,7 +13,7 @@ import {
   zoneOfGroup,
   ZONE_KEYS,
   type ZoneKey
-} from '../src/renderer/src/dashboard/livezones'
+} from '../src/renderer/src/dashboard/panel/livezones'
 import type { Session } from '../src/renderer/src/types'
 
 const idOf = (x: { id: string }): string => x.id

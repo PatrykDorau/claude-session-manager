@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { testCasesFromMr, markdownToJira } from '../src/renderer/src/dashboard/testcases'
+import { testCasesFromMr, markdownToJira } from '../src/renderer/src/dashboard/tasks/testcases'
 
 const description = [
   'Naprawia fokus ([ACX-1](https://jira/browse/ACX-1))',

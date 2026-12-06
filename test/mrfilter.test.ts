@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { filterThreads, threadCounts, noteLink } from '../src/renderer/src/dashboard/mrfilter'
+import { filterThreads, threadCounts, noteLink } from '../src/renderer/src/dashboard/mr/mrfilter'
 import type { MrDiscussion, MrDraftNote } from '../src/renderer/src/types'
 
 const thread = (extra: Partial<MrDiscussion>): MrDiscussion => ({

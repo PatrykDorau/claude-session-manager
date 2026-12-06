@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { InsightsFinding, InsightsIncident, InsightsProposal, InsightsTip } from '../../types'
-import Icon from '../Icon.vue'
+import Icon from '../ui/Icon.vue'
 import { METRIC_LABELS, formatMetric } from './palette'
 
 const props = defineProps<{

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { toUploadApiUrl, toUploadWebUrl, isVideoUrl, parseVersionLink } from '../src/renderer/src/dashboard/mrhtml'
+import { toUploadApiUrl, toUploadWebUrl, isVideoUrl, parseVersionLink } from '../src/renderer/src/dashboard/mr/mrhtml'
 
 describe('toUploadApiUrl', () => {
   const origin = 'https://gitlab.example.com'

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { safeRelPath, parseStatus, isNoisePath, parseNameStatus, isSafeRef, worktreeForBranch, parseStatusPaths, countChanges, parseGrep, searchArgs, parseNumstat, parseRawBlobs } from '../src/main/git/ide'
-import { languageOf, buildTree } from '../src/renderer/src/dashboard/code'
+import { languageOf, buildTree } from '../src/renderer/src/dashboard/code/code'
 
 describe('safeRelPath', () => {
   it('resolves a path inside the worktree', () => {
