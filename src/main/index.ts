@@ -26,16 +26,14 @@ import { parseTail, countTurns, lastMessages, createDetailCache, pendingRawInput
 import { createPtyHost } from './terminal/ptyhost'
 import { staleTerminals } from './terminal/terminalsweep'
 import { createOnDemandWriter } from './terminal/ondemandwrite'
-import { createStampedCache } from './core/basecache'
 import { pickPort, serverCommand, bashCandidates, isPortFree, DEFAULT_SERVER_COMMAND } from './devserver/devserver'
 import { stvOptions, webOptions, mergeEnvLocal, stvCommand, serverHost as serverHostName, chromeArgs, sideScreen, isChoiceMismatch, type StvChoice } from './devserver/serverprofile'
 import { createConnection } from 'node:net'
-import type { LocalHost, BranchChanges, ChangedFile, ExplainFile, ReviewDoc, ServerProfile, ServerSpec } from '../renderer/src/types'
+import type { LocalHost, ExplainFile, ReviewDoc, ServerProfile, ServerSpec } from '../renderer/src/types'
 import { runningSessionIds, findCopies, isAgentRunning, agentOwner, resumeTarget } from './sessions/copies'
 import { terminalMode, attachArgs, attachStep, resumeBackgroundArgs, pasteInput, STOP_TURN, createOpenGuard, runOpen, NOT_ATTACHABLE, isHandedOff, type TerminalMode } from './terminal/terminal'
 import { readdir, readFile } from 'node:fs/promises'
 import { join as joinPath, dirname, basename, resolve as resolvePath } from 'node:path'
-import { createHash } from 'node:crypto'
 import { spawn, execFile, execFileSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { release } from 'node:os'
@@ -143,7 +141,7 @@ import { serverAction, createStartRequests, userStartAnswer, waitingAgentReply }
 import { taskContext, startPrompt, parseBgId, ticketPrefix, repoRoots, startArgs, freeSessionArgs, claudeExeCandidates, attachCommand, repoForProject, reviewArgs, addressArgs, addressFollowUp, scoreArgs, insightsTestArgs, warmUpTask, mediaFiles } from './tasks/tasks'
 import { searchIssues, fetchDescription, postComment, fetchTransitions, doTransition, fetchTicketDetail, fetchPriority, releaseTransition, unassignIssue, fetchStatus } from './tasks/jira'
 import { checkRelease, isReleasable, releaseTicket, findTestCases, type ReleaseDeps } from './gitlab/release'
-import { isSafeRef, worktreeForBranch, parseStatusPaths, safeRelPath, parseStatus, isNoisePath, parseNameStatus, countChanges, parseGrep, searchArgs, parseNumstat, parseRawBlobs, type CodeMatch, type LineCounts } from './git/ide'
+import { worktreeForBranch, safeRelPath, countChanges } from './git/ide'
 import { parseExplainDoc, explainArgs, explainName } from './tasks/explaindoc'
 import { buildCatalog, readCatalogItem, isInsideDir } from './tasks/catalog'
 import { parseReviewDoc, reviewArgs as reviewPartsArgs, reviewName } from './tasks/reviewdoc'
@@ -271,6 +269,7 @@ import { isForbiddenRequest } from './orchestrator/guard'
 import { parseBots, newHumanNotes, watchAction, watchStep, newCommentsPrompt, parseMrKey, ownMrsToWatch } from './gitlab/mrwatch'
 import { fetchMyUsername, fetchMrState, fetchMrDiscussions, fetchBlobText } from './gitlab/gitlab'
 import { handoffPrompt } from '../renderer/src/dashboard/sessions/context'
+import { ideFiles, ideSearch, ideStatus, ideRead, ideChanges, ideRefChanges, ideReadRef, ideRefFiles, ideReadHead } from './git/codeview'
 
 let mainWindow: BrowserWindow
 let tray: Tray
@@ -1874,195 +1873,6 @@ const startServer = async (
   saveState(statePath, appState)
   pushServers()
   return { error: null, port: chosen }
-}
-
-const MAX_FILE_BYTES = 2_000_000
-const MAX_TREE_FILES = 20000
-
-const ideFiles = async (cwd: string): Promise<string[]> => {
-  const res = await runGit(cwd, ['ls-files', '-co', '--exclude-standard'])
-  return res.isOk ? res.out.split(/\r?\n/).filter(Boolean).slice(0, MAX_TREE_FILES) : []
-}
-
-const MAX_SEARCH_MATCHES = 300
-
-const ideSearch = async (cwd: string, query: string, scope: string, isWord: boolean): Promise<CodeMatch[]> => {
-  if (!query.trim()) return []
-  const res = await runGit(cwd, searchArgs(query, scope, isWord))
-  return res.isOk ? parseGrep(res.out, MAX_SEARCH_MATCHES) : []
-}
-
-const ideStatus = async (cwd: string): Promise<ChangedFile[]> => {
-  const res = await runGit(cwd, ['status', '--porcelain', '--untracked-files=all'])
-  return res.isOk ? parseStatus(res.out) : []
-}
-
-const ideRead = (cwd: string, rel: string): { text: string | null; error: string | null } => {
-  const full = safeRelPath(cwd, rel)
-  if (!full) return { text: null, error: 'Path outside the worktree' }
-  try {
-    if (statSync(full).size > MAX_FILE_BYTES) return { text: null, error: 'File is too large to open here' }
-    return { text: readFileSync(full, 'utf8'), error: null }
-  } catch {
-    return { text: '', error: null }
-  }
-}
-
-type DiffBase = { base: string; target: string; branch: string }
-
-const diffBases = createStampedCache<DiffBase>(60000)
-
-const headStamp = async (cwd: string): Promise<string | null> => {
-  const res = await runGit(cwd, ['rev-parse', 'HEAD', 'origin/HEAD', '--abbrev-ref', 'HEAD'])
-  if (res.isOk) return res.out.trim() || null
-  const local = await runGit(cwd, ['rev-parse', 'HEAD', '--abbrev-ref', 'HEAD'])
-  return local.isOk ? local.out.trim() || null : null
-}
-
-const diffBase = (cwd: string): Promise<DiffBase> => {
-  const readStamp = (): Promise<string | null> => headStamp(cwd)
-  const compute = (): Promise<DiffBase> => computeDiffBase(cwd)
-  return diffBases.get(cwd, readStamp, compute)
-}
-
-const computeDiffBase = async (cwd: string): Promise<DiffBase> => {
-  const branch = (await runGit(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])).out.trim()
-  const head = await runGit(cwd, ['rev-parse', '--abbrev-ref', 'origin/HEAD'])
-  const target = head.isOk && head.out.trim() ? head.out.trim() : 'HEAD'
-  const merge = target === 'HEAD' ? null : await runGit(cwd, ['merge-base', 'HEAD', target])
-  return { base: merge?.isOk ? merge.out.trim() : 'HEAD', target, branch }
-}
-
-const ideChanges = async (cwd: string): Promise<BranchChanges> => {
-  const { base, target, branch } = await diffBase(cwd)
-  const [tracked, untracked, status, numstat, headNumstat, head] = await Promise.all([
-    runGit(cwd, ['diff', '--name-status', base]),
-    runGit(cwd, ['ls-files', '-o', '--exclude-standard']),
-    runGit(cwd, ['status', '--porcelain', '--untracked-files=all']),
-    runGit(cwd, ['diff', '--numstat', base]),
-    runGit(cwd, ['diff', '--numstat', 'HEAD']),
-    runGit(cwd, ['rev-parse', 'HEAD'])
-  ])
-  const counts = parseNumstat(numstat.out)
-  const untrackedFiles = untracked.out
-    .split(/\r?\n/)
-    .filter((path) => path && !isNoisePath(path))
-    .map((path) => ({ path, state: 'untracked' as const, ...untrackedCounts(cwd, path), contentId: contentIdOf(cwd, path) }))
-  const files = [
-    ...parseNameStatus(tracked.out)
-      .filter((f) => !isNoisePath(f.path))
-      .map((f) => ({ ...f, ...(counts.get(f.path) ?? { added: null, removed: null }), contentId: contentIdOf(cwd, f.path) })),
-    ...untrackedFiles
-  ]
-  const uncommitted = parseStatusPaths(status.out).filter((p) => !isNoisePath(p))
-  const uncommittedCounts = Object.fromEntries([
-    ...parseNumstat(headNumstat.out),
-    ...untrackedFiles.map((f): [string, LineCounts] => [f.path, { added: f.added, removed: f.removed }])
-  ])
-  return { branch, target: target.replace(/^origin\//, ''), base: base.slice(0, 8), head: head.isOk ? head.out.trim() : undefined, files, folder: cwd, uncommitted, uncommittedCounts }
-}
-
-const contentIdOf = (cwd: string, path: string): string => {
-  const full = safeRelPath(cwd, path)
-  try {
-    if (!full) return 'unknown'
-    const info = statSync(full)
-    if (info.size > MAX_FILE_BYTES) return `${info.size}:${info.mtimeMs}`
-    return createHash('sha1').update(readFileSync(full)).digest('hex')
-  } catch {
-    return 'gone'
-  }
-}
-
-const untrackedCounts = (cwd: string, path: string): LineCounts => {
-  const full = safeRelPath(cwd, path)
-  try {
-    if (!full || statSync(full).size > MAX_FILE_BYTES) return { added: null, removed: 0 }
-    const bytes = readFileSync(full)
-    if (bytes.subarray(0, 8000).includes(0)) return { added: null, removed: null }
-    const text = bytes.toString('utf8')
-    return { added: text ? text.split(/\r?\n/).length - (/\r?\n$/.test(text) ? 1 : 0) : 0, removed: 0 }
-  } catch {
-    return { added: null, removed: 0 }
-  }
-}
-
-const refFetchedAt = new Map<string, number>()
-const REF_FETCH_MS = 60000
-
-const fetchRefs = async (cwd: string, source: string, target: string): Promise<void> => {
-  const key = `${cwd}|${source}|${target}`
-  if (Date.now() - (refFetchedAt.get(key) ?? 0) < REF_FETCH_MS) return
-  refFetchedAt.set(key, Date.now())
-  await runGit(cwd, ['fetch', '--quiet', 'origin', source, target])
-  refBases.drop(key)
-}
-
-const refBases = createStampedCache<string | null>(REF_FETCH_MS)
-
-const noStamp = async (): Promise<string> => ''
-
-const refBase = async (cwd: string, source: string, target: string): Promise<string | null> => {
-  const key = `${cwd}|${source}|${target}`
-  const compute = (): Promise<string | null> => computeRefBase(cwd, source, target)
-  const base = await refBases.get(key, noStamp, compute)
-  if (base === null) refBases.drop(key)
-  return base
-}
-
-const computeRefBase = async (
-  cwd: string,
-  source: string,
-  target: string
-): Promise<string | null> => {
-  const merge = await runGit(cwd, ['merge-base', `origin/${target}`, `origin/${source}`])
-  return merge.isOk ? merge.out.trim() : null
-}
-
-const ideRefChanges = async (cwd: string, source: string, target: string, isPushedOnly = false): Promise<BranchChanges> => {
-  if (isPushedOnly && (!isSafeRef(source) || !isSafeRef(target))) return { branch: source, target, base: '', files: [], isReadOnly: true }
-  if (!isPushedOnly) {
-    const branch = (await runGit(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])).out.trim()
-    if (!isSafeRef(source) || !isSafeRef(target) || branch === source) return ideChanges(cwd)
-    const list = await runGit(cwd, ['worktree', 'list', '--porcelain'])
-    const local = list.isOk ? worktreeForBranch(list.out, source) : null
-    if (local && existsSync(local)) return ideChanges(local.replace(/\//g, '\\'))
-  }
-  await fetchRefs(cwd, source, target)
-  const base = await refBase(cwd, source, target)
-  if (!base) return { branch: source, target, base: '', files: [], isReadOnly: true }
-  const [diff, numstat, raw] = await Promise.all([
-    runGit(cwd, ['diff', '--name-status', base, `origin/${source}`]),
-    runGit(cwd, ['diff', '--numstat', base, `origin/${source}`]),
-    runGit(cwd, ['diff', '--raw', base, `origin/${source}`])
-  ])
-  const counts = parseNumstat(numstat.out)
-  const blobs = parseRawBlobs(raw.out)
-  const files = parseNameStatus(diff.out)
-    .filter((f) => !isNoisePath(f.path))
-    .map((f) => ({ ...f, ...(counts.get(f.path) ?? { added: null, removed: null }), contentId: blobs.get(f.path) ?? null }))
-  return { branch: source, target, base: base.slice(0, 8), files, isReadOnly: true }
-}
-
-const ideReadRef = async (cwd: string, source: string, target: string, rel: string, isBase: boolean): Promise<string | null> => {
-  if (!isSafeRef(source) || !isSafeRef(target) || !safeRelPath(cwd, rel)) return null
-  const ref = isBase ? await refBase(cwd, source, target) : `origin/${source}`
-  if (!ref) return null
-  const res = await runGit(cwd, ['show', `${ref}:${rel}`])
-  return res.isOk ? res.out : null
-}
-
-const ideRefFiles = async (cwd: string, source: string): Promise<string[]> => {
-  if (!isSafeRef(source)) return []
-  const res = await runGit(cwd, ['ls-tree', '-r', '--name-only', `origin/${source}`])
-  return res.isOk ? res.out.split(/\r?\n/).filter((p) => p && !isNoisePath(p)) : []
-}
-
-const ideReadHead = async (cwd: string, rel: string, isLastCommit = false): Promise<string> => {
-  if (!safeRelPath(cwd, rel)) return ''
-  const { base } = isLastCommit ? { base: 'HEAD' } : await diffBase(cwd)
-  const res = await runGit(cwd, ['show', `${base}:${rel}`])
-  return res.isOk ? res.out : ''
 }
 
 const EXPLAIN_ROOT = joinPath(homedir(), 'Desktop', 'Opis zadan')
