@@ -14,9 +14,10 @@ import MenuButton from '../ui/MenuButton.vue'
 import type { MenuItem } from '../../types'
 import { search } from '@codemirror/search'
 import { searchPanel } from './searchpanel'
+import { useCodeSearch } from './useCodeSearch'
 import { barCells, type BarCell, type LineCounts } from './diffstat'
 import { changeSignature, isFileViewed, toggleViewed } from './viewed'
-import { importAt, wordAt, listImports, importLineOf, definitionLine, defaultExportLine, resolveImport, isIdentifierQuery, groupHits, peekTarget, memberSites, snippetAt } from './codenav'
+import { importAt, wordAt, listImports, importLineOf, definitionLine, defaultExportLine, resolveImport, groupHits, peekTarget, memberSites, snippetAt } from './codenav'
 import { openTab, rememberTab, closeTab, tabScope, TAB_LIMIT, type CodeTab } from './codetabs'
 import {
   emptyFileCache,
@@ -91,59 +92,10 @@ const STATE_MARK: Record<ChangedFile['state'], { mark: string; color: string }> 
 }
 const view = ref<'changes' | 'files' | 'flow' | 'search' | 'parts'>('changes')
 const filter = ref('')
-const searchQuery = ref('')
-const searchResults = ref<{ path: string; line: number; text: string }[]>([])
-const searchedFor = ref('')
-const isSearching = ref(false)
-let searchTimer: ReturnType<typeof setTimeout> | null = null
-const runSearch = async (): Promise<void> => {
-  const query = searchQuery.value.trim()
-  if (searchTimer) clearTimeout(searchTimer)
-  if (query.length < 2) {
-    searchResults.value = []
-    searchedFor.value = ''
-    return
-  }
-  isSearching.value = true
-  const scope = searchScope.value
-  const results = await window.api.searchCode(workCwd.value ?? props.cwd ?? '', query, scope, isIdentifierQuery(query))
-  isSearching.value = false
-  if (query !== searchQuery.value.trim() || scope !== searchScope.value) return
-  searchResults.value = results
-  searchedFor.value = query
-  isImportsOpen.value = false
-  isUsagesOpen.value = !grouped.value?.definitions.length
-}
-const startSearch = (): void => {
-  void runSearch()
-}
-const scheduleSearch = (): void => {
-  if (searchTimer) clearTimeout(searchTimer)
-  searchTimer = setTimeout(startSearch, 400)
-}
-const readScope = (): string => {
-  try {
-    return localStorage.getItem('dash.searchScope') ?? ''
-  } catch {
-    return ''
-  }
-}
-const searchScope = ref(readScope())
-const setScope = (scope: string): void => {
-  searchScope.value = scope
-}
-const saveScope = (scope: string): void => {
-  scheduleSearch()
-  try {
-    localStorage.setItem('dash.searchScope', scope)
-  } catch {
-    return
-  }
-}
-watch(searchScope, saveScope)
-const isImportsOpen = ref(false)
-const isUsagesOpen = ref(false)
-const grouped = computed(() => (isIdentifierQuery(searchedFor.value) ? groupHits(searchResults.value, searchedFor.value, files.value) : null))
+const { searchQuery, searchResults, searchedFor, isSearching, runSearch, scheduleSearch, searchScope, setScope, isImportsOpen, isUsagesOpen, grouped } = useCodeSearch(
+  () => workCwd.value ?? props.cwd ?? '',
+  () => files.value
+)
 const openFolder = computed(() => (openPath.value?.includes('/') ? `${openPath.value.split('/').slice(0, -1).join('/')}/` : null))
 const files = ref<string[]>([])
 const branch = ref<BranchChanges | null>(null)
