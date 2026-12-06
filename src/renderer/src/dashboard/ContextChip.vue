@@ -80,12 +80,12 @@ const clearAndHandOff = (): void => {
   }
   if (!ticket || isClearDisabled.value) return
   phase.value = 'handoff'
-  void window.api.sendPrompt(props.session.id, handoffPrompt(ticket, new Date())).then(resetOnError)
+  void window.api.sendPrompt(props.session.id, handoffPrompt(ticket, new Date(), window.api.homeDir)).then(resetOnError)
 }
 
 const clearThenStart = (id: string, ticket: string): void => {
   window.api.writeTerminal(id, '/clear\r')
-  const sendStart = (): void => void window.api.sendPrompt(id, clearStartPrompt(ticket, new Date()))
+  const sendStart = (): void => void window.api.sendPrompt(id, clearStartPrompt(ticket, new Date(), window.api.homeDir))
   setTimeout(sendStart, 1500)
 }
 
@@ -118,7 +118,7 @@ const closePeek = (): void => {
 
 const compact = (): void => window.api.writeTerminal(props.session.id, '/compact\r')
 const handOff = (): void => {
-  if (props.session.ticket) void window.api.sendPrompt(props.session.id, handoffPrompt(props.session.ticket, new Date()))
+  if (props.session.ticket) void window.api.sendPrompt(props.session.id, handoffPrompt(props.session.ticket, new Date(), window.api.homeDir))
 }
 </script>
 

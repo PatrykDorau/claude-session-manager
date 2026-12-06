@@ -225,8 +225,8 @@ export const nextHandoffStep = (
   return { phase, action: 'none' }
 }
 
-export const resumePrompt = (ticket: string, now: Date): string =>
-  `Przeczytaj ${handoffPath(ticket, now)} według skilla handoff i kontynuuj następny krok workflow zadania.`
+export const resumePrompt = (ticket: string, now: Date, home: string): string =>
+  `Przeczytaj ${handoffPath(ticket, now, home)} według skilla handoff i kontynuuj następny krok workflow zadania.`
 
 export interface JobRequest {
   kind: 'ticket' | 'review' | 'watch'

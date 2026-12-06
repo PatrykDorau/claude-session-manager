@@ -1,10 +1,14 @@
 {
   "name": "claude-cockpit",
   "version": "1.5.9",
-  "description": "An Electron application with Vue and TypeScript",
+  "description": "Windows desktop cockpit for running and orchestrating many Claude Code sessions (Electron + Vue 3 + TypeScript)",
   "main": "./out/main/index.js",
-  "author": "example.com",
-  "homepage": "https://electron-vite.org",
+  "author": "Patryk Dorau",
+  "homepage": "https://github.com/PatrykDorau/claude-session-manager",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/PatrykDorau/claude-session-manager.git"
+  },
   "scripts": {
     "test": "vitest run",
     "format": "prettier --write .",

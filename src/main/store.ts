@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
+import { claudeRootPosix } from './paths'
 import type { JiraIssue } from './jira'
 import type { Placement } from './pane'
 import { emptyOrchestrator, loadOrchestrator, type OrchestratorState } from './orchestrator'
@@ -103,14 +104,14 @@ const CLICK_ACTIONS: ClickAction[] = [
 ]
 
 export const DEFAULT_QUICK_ACTIONS: QuickAction[] = [
-  { label: 'Repro in browser', prompt: "Zrób repro w przeglądarce (browser-verify repro) dla tego zadania. Serwer uruchom przez node C:/Users/dev/.claude/skills/_shared/cockpit.js server --ticket {ticket}, przeglądarkę przez node C:/Users/dev/.claude/skills/_shared/cockpit.js chrome --ticket {ticket} --url {server}. Nie uruchamiaj Chrome samodzielnie. Logowanie i dojście do ekranu zostaw mnie: poczekaj na moje „gotowe”." },
+  { label: 'Repro in browser', prompt: `Zrób repro w przeglądarce (browser-verify repro) dla tego zadania. Serwer uruchom przez node ${claudeRootPosix()}/skills/_shared/cockpit.js server --ticket {ticket}, przeglądarkę przez node ${claudeRootPosix()}/skills/_shared/cockpit.js chrome --ticket {ticket} --url {server}. Nie uruchamiaj Chrome samodzielnie. Logowanie i dojście do ekranu zostaw mnie: poczekaj na moje „gotowe”.` },
   { label: 'Amend, push, draft notes', prompt: "To moja wyraźna prośba o commit i push: w worktree tej gałęzi zrób git commit --amend --no-edit z obecnymi zmianami i git push --force-with-lease. Potem przygotuj w MR draft notes (gitlab.js mr draft-note) z odpowiedziami na nierozwiązane wątki: najpierw pokaż mi listę odpowiedzi do potwierdzenia. Niczego nie publikuj." },
   { label: 'TL;DR of the plan', prompt: "Napisz krótkie TL;DR obecnego planu i co zostało do zrobienia." },
   { label: 'Write QA test cases', prompt: "Napisz test case'y dla testerów (browser-verify qa)." }
 ]
 
 const DEFAULT_SETTINGS: Settings = {
-  jiraBase: 'https://jira.example.com/browse/',
+  jiraBase: '',
   jiraToken: '',
   jiraDoneStatuses: 'Accepted, Done, Closed',
   alwaysOnTop: true,
@@ -122,13 +123,13 @@ const DEFAULT_SETTINGS: Settings = {
   taskJql: 'assignee = currentUser() AND resolution = Unresolved ORDER BY updated DESC',
   startPrompt: 'Przeczytaj zadanie {ticket} z Jiry ({title}) i zacznij od /superpowers:brainstorming',
   quickActions: DEFAULT_QUICK_ACTIONS,
-  gitlabBase: 'https://gitlab.example.com',
+  gitlabBase: '',
   gitlabToken: '',
-  mrProjects: 'beta-fo-web, beta-fo-smarttv',
+  mrProjects: '',
   startView: 'ask',
-  mrMention: '@acme-frontend',
+  mrMention: '',
   orchestratorMaxParallel: 2,
-  orchestratorBots: 'dao-gitlab',
+  orchestratorBots: '',
   timesheetHours: 8,
   isSleepEnabled: true,
   sleepAfterHours: 8

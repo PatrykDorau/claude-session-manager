@@ -1,6 +1,10 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
+/** ~/.claude with forward slashes, for paths written into prompts and permission rules. */
+export function claudeRootPosix(home = homedir()): string {
+  return `${home.replace(/\\/g, '/')}/.claude`
+}
 export function claudeRoot(): string {
   return join(homedir(), '.claude')
 }

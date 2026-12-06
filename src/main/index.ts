@@ -106,7 +106,7 @@ import {
   type DayResult
 } from './timesheet'
 import { recentTranscripts } from './insights'
-import { ideDir, projectsDir, doneDir, activeDir, needsInputDir, sessionsDir } from './paths'
+import { ideDir, projectsDir, doneDir, activeDir, needsInputDir, sessionsDir, claudeRootPosix } from './paths'
 import {
   focusOrOpen,
   focusWindow,
@@ -2826,7 +2826,7 @@ const tickHandoff = (
     if (stop === 'limit')
       return addLog({ ...job, state: 'handoff' }, `${AUTO_HANDOFF_LIMIT} automatic handoffs done: waiting for Clear + handoff`, now)
     phaseSince.set(job.id, now)
-    actions.push(sendHandoffStep(job.id, sessionId, pasteInput(handoffPrompt(job.key, new Date())), false))
+    actions.push(sendHandoffStep(job.id, sessionId, pasteInput(handoffPrompt(job.key, new Date(), homedir())), false))
     return addLog({ ...job, state: 'handoff', handoffPhase: 'handoff', autoHandoffs: job.autoHandoffs + 1 }, 'handoff point: writing handoff.md', now)
   }
   if (!isAutoHandoff(job, dispatcherLive())) return addLog({ ...job, handoffPhase: 'none', state: nextJobState({ ...job, handoffPhase: 'none' }, view) }, 'handoff left to you', now)
@@ -2844,7 +2844,7 @@ const tickHandoff = (
     return addLog(next, 'handoff written: clearing', now)
   }
   if (step.action === 'resume') {
-    actions.push(sendHandoffStep(job.id, sessionId, pasteInput(resumePrompt(job.key, new Date())), false))
+    actions.push(sendHandoffStep(job.id, sessionId, pasteInput(resumePrompt(job.key, new Date(), homedir())), false))
     return addLog(next, 'resuming from handoff.md', now)
   }
   return addLog({ ...next, state: nextJobState(next, view) }, 'handoff done', now)
@@ -3138,7 +3138,7 @@ const ideWrite = (cwd: string, rel: string, text: string): { error: string | nul
   }
 }
 
-const PLAYWRIGHT_CONFIG = 'C:/Users/dev/.claude/playwright-mcp.json'
+const PLAYWRIGHT_CONFIG = `${claudeRootPosix()}/playwright-mcp.json`
 const PLAYWRIGHT_CLI = process.env.APPDATA ? playwrightCliPath(process.env.APPDATA, existsSync) : null
 
 const chromePortFor = (key: string): number => {

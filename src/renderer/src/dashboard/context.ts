@@ -15,14 +15,14 @@ export const formatContext = (tokens: number | null): string => {
   return tokens < 1000 ? String(tokens) : `${Math.round(tokens / 1000)}k`
 }
 
-export const handoffPath = (ticket: string, now: Date): string => {
+export const handoffPath = (ticket: string, now: Date, home: string): string => {
   const month = `${String(now.getMonth() + 1).padStart(2, '0')}-${now.getFullYear()}`
-  return `C:\\Users\\dev\\Desktop\\Opis zadan\\${month}\\${ticket}\\handoff.md`
+  return `${home}\\Desktop\\Opis zadan\\${month}\\${ticket}\\handoff.md`
 }
 
-export const handoffPrompt = (ticket: string, now: Date): string =>
+export const handoffPrompt = (ticket: string, now: Date, home: string): string =>
   [
-    `Zapisz (albo nadpisz) plik handoff.md w ${handoffPath(ticket, now)} — maksymalnie ok. 150 linii.`,
+    `Zapisz (albo nadpisz) plik handoff.md w ${handoffPath(ticket, now, home)} — maksymalnie ok. 150 linii.`,
     `To przekazanie zadania ${ticket} nowej sesji, która nie zna tej rozmowy. Użyj skilla handoff i jego szablonu:`,
     'Cel, Gałąź i worktree, Następne kroki, Czeka na użytkownika, Decyzje, Zmienione pliki, Zrobione, Pułapki, Zakładki.',
     'Nie rób nic więcej.'
@@ -31,8 +31,8 @@ export const handoffPrompt = (ticket: string, now: Date): string =>
 export const IDLE_LARGE_TOKENS = 100_000
 export const IDLE_LARGE_MS = 30 * 60_000
 
-export const clearStartPrompt = (ticket: string, now: Date): string =>
-  `Przeczytaj ${handoffPath(ticket, now)} według skilla handoff. Nie wykonuj kolejnego kroku — odpowiedz krótko, że jesteś gotowy, i czekaj, aż powiem, co robić.`
+export const clearStartPrompt = (ticket: string, now: Date, home: string): string =>
+  `Przeczytaj ${handoffPath(ticket, now, home)} według skilla handoff. Nie wykonuj kolejnego kroku — odpowiedz krótko, że jesteś gotowy, i czekaj, aż powiem, co robić.`
 
 export const isIdleLarge = (s: { contextTokens: number | null; lastActive: number; status: string }, now: number): boolean =>
   (s.contextTokens ?? 0) >= IDLE_LARGE_TOKENS && now - s.lastActive >= IDLE_LARGE_MS && s.status !== 'working' && s.status !== 'waiting'

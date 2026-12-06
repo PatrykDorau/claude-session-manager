@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import { homedir } from 'os'
 import { electronAPI } from '@electron-toolkit/preload'
 import type {
   MissingFolder,
@@ -43,6 +44,7 @@ import type { SysStats } from '../main/sysstats'
 
 // Custom APIs for renderer
 const api = {
+  homeDir: homedir(),
   onSessions: (cb: (s: Session[]) => void): void => {
     ipcRenderer.on('sessions', (_e, s) => cb(s))
   },

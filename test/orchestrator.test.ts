@@ -349,8 +349,8 @@ describe('handoffStopAction', () => {
 describe('resumePrompt', () => {
   it('points at the handoff file and continues', () => {
     const now = new Date(2026, 10, 23)
-    const prompt = resumePrompt('ACSHOP-1', now)
-    expect(prompt).toContain(handoffPath('ACSHOP-1', now))
+    const prompt = resumePrompt('ACSHOP-1', now, 'C:/Users/me')
+    expect(prompt).toContain(handoffPath('ACSHOP-1', now, 'C:/Users/me'))
     expect(prompt).toContain('kontynuuj')
     expect(prompt).not.toContain('czekaj')
   })

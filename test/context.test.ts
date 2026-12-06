@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { contextLevel, formatContext, handoffPath, handoffPrompt, clearStartPrompt, isIdleLarge, nextClearStep, modelTag } from '../src/renderer/src/dashboard/context'
 
 const date = new Date(2026, 10, 16)
+const HOME = 'C:\\Users\\dev'
 const path = 'C:\\Users\\dev\\Desktop\\Opis zadan\\11-2026\\ACAPP-1\\handoff.md'
 
 describe('contextLevel', () => {
@@ -27,13 +28,13 @@ describe('formatContext', () => {
 
 describe('handoffPath', () => {
   it('points at handoff.md in the ticket folder of the month', () => {
-    expect(handoffPath('ACAPP-1', date)).toBe(path)
+    expect(handoffPath('ACAPP-1', date, HOME)).toBe(path)
   })
 })
 
 describe('handoffPrompt', () => {
   it('asks for handoff.md at that path with every section', () => {
-    const prompt = handoffPrompt('ACAPP-1', date)
+    const prompt = handoffPrompt('ACAPP-1', date, HOME)
     expect(prompt).toContain(path)
     expect(prompt).toContain('handoff.md')
     for (const section of ['handoff', 'Cel', 'Gałąź i worktree', 'Następne kroki', 'Decyzje', 'Zmienione pliki', 'Zrobione', 'Pułapki', 'Zakładki']) {
@@ -45,8 +46,8 @@ describe('handoffPrompt', () => {
 describe('clearStartPrompt', () => {
   it('makes the fresh session read the handoff and wait', () => {
     const now = new Date(2026, 10, 16)
-    expect(clearStartPrompt('T-1', now)).toBe(
-      `Przeczytaj ${handoffPath('T-1', now)} według skilla handoff. Nie wykonuj kolejnego kroku — odpowiedz krótko, że jesteś gotowy, i czekaj, aż powiem, co robić.`
+    expect(clearStartPrompt('T-1', now, HOME)).toBe(
+      `Przeczytaj ${handoffPath('T-1', now, HOME)} według skilla handoff. Nie wykonuj kolejnego kroku — odpowiedz krótko, że jesteś gotowy, i czekaj, aż powiem, co robić.`
     )
   })
 })

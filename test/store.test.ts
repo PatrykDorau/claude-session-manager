@@ -44,7 +44,7 @@ const base: State = {
   insightsLastRun: null,
   orchestrator: { jobs: [], dispatcherSessionId: null, isCoordinatorOn: true },
   settings: {
-    jiraBase: 'https://jira.example.com/browse/',
+    jiraBase: '',
     jiraToken: '',
     jiraDoneStatuses: 'Accepted, Done, Closed',
     alwaysOnTop: true,
@@ -56,13 +56,13 @@ const base: State = {
     taskJql: 'assignee = currentUser() AND resolution = Unresolved ORDER BY updated DESC',
     startPrompt: 'Przeczytaj zadanie {ticket} z Jiry ({title}) i zacznij od /superpowers:brainstorming',
     quickActions: DEFAULT_QUICK_ACTIONS,
-    gitlabBase: 'https://gitlab.example.com',
+    gitlabBase: '',
     gitlabToken: '',
-    mrProjects: 'beta-fo-web, beta-fo-smarttv',
+    mrProjects: '',
     startView: 'ask',
-    mrMention: '@acme-frontend',
+    mrMention: '',
     orchestratorMaxParallel: 2,
-    orchestratorBots: 'dao-gitlab',
+    orchestratorBots: '',
     timesheetHours: 8,
     isSleepEnabled: true,
     sleepAfterHours: 8
@@ -100,7 +100,7 @@ describe('ticket-level state', () => {
     expect(s.settings.startPrompt).toBe(base.settings.startPrompt)
     expect(s.orchestrator).toEqual({ jobs: [], dispatcherSessionId: null, isCoordinatorOn: true })
     expect(s.settings.orchestratorMaxParallel).toBe(2)
-    expect(s.settings.orchestratorBots).toBe('dao-gitlab')
+    expect(s.settings.orchestratorBots).toBe('')
     rmSync(dir, { recursive: true, force: true })
   })
 })
@@ -331,9 +331,9 @@ describe('gitlab settings and review state', () => {
   }
   it('defaults the GitLab settings and the review maps', () => {
     const s = load({})
-    expect(s.settings.gitlabBase).toBe('https://gitlab.example.com')
+    expect(s.settings.gitlabBase).toBe('')
     expect(s.settings.gitlabToken).toBe('')
-    expect(s.settings.mrProjects).toBe('beta-fo-web, beta-fo-smarttv')
+    expect(s.settings.mrProjects).toBe('')
     expect(s.reviewedMrs).toEqual({})
     expect(s.approvedMrs).toEqual({})
     expect(s.mrSessions).toEqual({})
@@ -357,7 +357,7 @@ describe('start view setting', () => {
   }
   it('asks on launch by default', () => {
     expect(load({}).settings.startView).toBe('ask')
-    expect(load({}).settings.mrMention).toBe('@acme-frontend')
+    expect(load({}).settings.mrMention).toBe('')
   })
   it('keeps a remembered window choice', () => {
     expect(load({ settings: { startView: 'dashboard' } }).settings.startView).toBe('dashboard')

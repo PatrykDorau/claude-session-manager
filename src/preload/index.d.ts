@@ -286,6 +286,7 @@ declare global {
       setStarred: (key: string, isOn: boolean) => void
       onStarred: (cb: (keys: string[]) => void) => void
       setFullScreen: (isOn: boolean) => void
+      homeDir: string
     }
   }
 }

@@ -1,5 +1,7 @@
 import { win32 } from 'node:path'
+import { homedir } from 'node:os'
 import { normalizePath } from './lock'
+import { claudeRootPosix } from './paths'
 import type { JiraTicket, Session } from '../renderer/src/types'
 import { METRIC_KEYS, type Proposal } from './insights'
 
@@ -82,16 +84,15 @@ export const addressArgs = (input: { iid: number; url: string; ticket: string; f
 export const addressFollowUp = (iid: number, url: string): string =>
   `W MR !${iid} (${url}) są nowe komentarze. Użyj ponownie skilla address-mr-comments: pobierz wątki od nowa, odnieś się do każdego nierozwiązanego wątku od ludzi, którego jeszcze nie omówiliśmy, popraw kod tam, gdzie uwaga jest trafna, i przygotuj krótkie odpowiedzi. Najpierw pokaż mi wszystko i poczekaj na moje potwierdzenie. Niczego nie publikuj w GitLabie.`
 
-const COCKPIT = 'node C:/Users/dev/.claude/skills/_shared/cockpit.js'
-
-export const taskContext = (key: string, worktree: string, repo: string, now: Date): string => {
+export const taskContext = (key: string, worktree: string, repo: string, now: Date, home = homedir()): string => {
+  const COCKPIT = `node ${claudeRootPosix(home)}/skills/_shared/cockpit.js`
   const month = `${String(now.getMonth() + 1).padStart(2, '0')}-${now.getFullYear()}`
   return [
     'Kontekst z Claude Cockpit:',
     `- Pracujesz w worktree ${worktree}. To jedyny folder tego zadania: tu tworzysz gałąź, edytujesz, uruchamiasz testy i serwer. Nie przełączaj gałęzi ani nie edytuj głównego checkoutu ${repo}.`,
     '- Gałąź twórz od origin/develop, chyba że zadanie w Jirze mówi inaczej. Nie pytaj o bazę.',
     `- Serwer i Chrome do repro i verify: ${COCKPIT} server --ticket ${key}, potem ${COCKPIT} chrome --ticket ${key} --url <url> (to zadanie ma własny Chrome; Twój Playwright MCP jest już na niego ustawiony). Nie proś mnie o ich uruchomienie.`,
-    `- Wideo, kroki i test case'y zapisuj w C:\\Users\\dev\\Desktop\\Opis zadan\\${month}\\${key}.`
+    `- Wideo, kroki i test case'y zapisuj w ${win32.join(home, 'Desktop', 'Opis zadan', month, key)}.`
   ].join('\n')
 }
 

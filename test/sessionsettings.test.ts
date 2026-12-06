@@ -2,11 +2,11 @@ import { describe, it, expect } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { writeSessionSettings, sessionSettingsArgs, ORCHESTRATED_DENY } from '../src/main/sessionsettings'
+import { writeSessionSettings, sessionSettingsArgs, ORCHESTRATED_DENY, orchestratedDeny } from '../src/main/sessionsettings'
 
 describe('orchestrated session settings', () => {
   it('denies MR create and update', () => {
-    expect(ORCHESTRATED_DENY).toEqual([
+    expect(orchestratedDeny('C:/Users/dev/.claude')).toEqual([
       'Bash(node C:/Users/dev/.claude/tools/gitlab.js mr create *)',
       'Bash(node C:/Users/dev/.claude/tools/gitlab.js mr update *)'
     ])

@@ -1,10 +1,13 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { claudeRootPosix } from './paths'
 
-export const ORCHESTRATED_DENY = [
-  'Bash(node C:/Users/dev/.claude/tools/gitlab.js mr create *)',
-  'Bash(node C:/Users/dev/.claude/tools/gitlab.js mr update *)'
+export const orchestratedDeny = (claude = claudeRootPosix()): string[] => [
+  `Bash(node ${claude}/tools/gitlab.js mr create *)`,
+  `Bash(node ${claude}/tools/gitlab.js mr update *)`
 ]
+
+export const ORCHESTRATED_DENY = orchestratedDeny()
 
 export const writeSessionSettings = (dir: string, gitlabToken: string, isOrchestrated = false): string | null => {
   if (!gitlabToken && !isOrchestrated) return null

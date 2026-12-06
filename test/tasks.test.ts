@@ -197,7 +197,7 @@ describe('parseSearch — issue type', () => {
 describe('taskContext', () => {
   it('tells the session where to work, which base to use and how to get the server', () => {
     const worktree = String.raw`C:\repo\.claude\worktrees\ACWEB-2537`
-    const text = taskContext('ACWEB-2537', worktree, String.raw`C:\repo`, new Date('2026-11-10T10:00:00Z'))
+    const text = taskContext('ACWEB-2537', worktree, String.raw`C:\repo`, new Date('2026-11-10T10:00:00Z'), String.raw`C:\Users\dev`)
     expect(text).toContain(worktree)
     expect(text).toContain('origin/develop')
     expect(text).toContain('cockpit.js server --ticket ACWEB-2537')
