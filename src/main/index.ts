@@ -26,14 +26,14 @@ import { parseTail, countTurns, lastMessages, createDetailCache, pendingRawInput
 import { createPtyHost } from './terminal/ptyhost'
 import { staleTerminals } from './terminal/terminalsweep'
 import { createOnDemandWriter } from './terminal/ondemandwrite'
-import { pickPort, serverCommand, bashCandidates, isPortFree, DEFAULT_SERVER_COMMAND } from './devserver/devserver'
-import { stvOptions, webOptions, mergeEnvLocal, stvCommand, serverHost as serverHostName, chromeArgs, sideScreen, isChoiceMismatch, type StvChoice } from './devserver/serverprofile'
+import { pickPort, serverCommand, bashCandidates, isPortFree } from './devserver/devserver'
+import { stvCommand, serverHost as serverHostName, chromeArgs, sideScreen, isChoiceMismatch } from './devserver/serverprofile'
 import { createConnection } from 'node:net'
-import type { LocalHost, ExplainFile, ReviewDoc, ServerProfile, ServerSpec } from '../renderer/src/types'
+import type { LocalHost, ExplainFile, ReviewDoc, ServerSpec } from '../renderer/src/types'
 import { runningSessionIds, findCopies, isAgentRunning, agentOwner, resumeTarget } from './sessions/copies'
 import { terminalMode, attachArgs, attachStep, resumeBackgroundArgs, pasteInput, STOP_TURN, createOpenGuard, runOpen, NOT_ATTACHABLE, isHandedOff, type TerminalMode } from './terminal/terminal'
 import { readdir, readFile } from 'node:fs/promises'
-import { join as joinPath, dirname, basename, resolve as resolvePath } from 'node:path'
+import { join as joinPath, dirname, basename } from 'node:path'
 import { spawn, execFile, execFileSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { release } from 'node:os'
@@ -272,6 +272,7 @@ import { fetchMyUsername, fetchMrState, fetchMrDiscussions, fetchBlobText } from
 import { handoffPrompt } from '../renderer/src/dashboard/sessions/context'
 import { ideFiles, ideSearch, ideStatus, ideRead, ideChanges, ideRefChanges, ideReadRef, ideRefFiles, ideReadHead } from './git/codeview'
 import { INSIGHTS_DIR, LEGACY_FACTORY_DIR, INSIGHTS_CHECK, createInsights } from './insights/runner'
+import { CHROME_PATH, CHROME_PROFILE, CHROME_DEBUG_PORT, asServerKind, serverProfile, isHttpsIn, prepareWebEnv, prepareRevSync, repoNameOf } from './devserver/profiles'
 
 let mainWindow: BrowserWindow
 let tray: Tray
@@ -1717,97 +1718,10 @@ const serverHost = createPtyHost(onServerEvent)
 const resolveBash = (): string | null =>
   bashCandidates(process.env.ProgramFiles ?? 'C:\\Program Files', process.env.LOCALAPPDATA ?? '').find((p) => existsSync(p)) ?? null
 
-const repoNameOf = (cwd: string): string => {
-  const root = parseWorktreeRoot(readText(joinPath(cwd, '.git')) ?? '') ?? cwd
-  return root.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? root
-}
-
 const busyPorts = async (): Promise<Set<number>> => {
   const ports = Array.from({ length: PORT_PROBE_COUNT }, (_v, i) => 8080 + i)
   const isFree = await Promise.all(ports.map(isPortFree))
   return new Set(ports.filter((_p, i) => !isFree[i]))
-}
-
-const CHROME_PATH = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
-const CHROME_PROFILE = 'C:\\Chrome dev session'
-const CHROME_DEBUG_PORT = 9222
-const STV_PLATFORMS = ['web', 'browser', 'tizen', 'lg', 'hisense']
-const STV_RESOLUTIONS = ['1280x720', '1920x1080']
-
-const SERVER_KINDS: ServerProfile['kind'][] = ['stv', 'web', 'custom']
-const asServerKind = (value: unknown): ServerProfile['kind'] | null =>
-  SERVER_KINDS.find((k) => k === value) ?? null
-
-const serverProfile = (cwd: string, wantedKind: ServerProfile['kind'] | null = null): ServerProfile => {
-  const repo = repoNameOf(cwd)
-  const saved = parseChoice(appState.serverCommands[`${repo}#choice`])
-  const configDir = joinPath(cwd, 'config')
-  const stvDirs = Object.fromEntries(
-    listDir(configDir)
-      .filter((d) => !d.startsWith('.'))
-      .map((d) => [d, listDir(joinPath(configDir, d))])
-  )
-  const stv = stvOptions(stvDirs)
-  const web = webOptions(listDir(cwd))
-  const detected: ServerProfile['kind'] = stv.tenants.length ? 'stv' : web.tenants.length ? 'web' : 'custom'
-  const kind = wantedKind ?? asServerKind(appState.serverCommands[`${repo}#kind`]) ?? detected
-  const options = kind === 'stv' ? stv : kind === 'web' ? web : { tenants: [], environments: [] }
-  return {
-    kind,
-    tenants: options.tenants,
-    environments: options.environments,
-    platforms: kind === 'stv' ? STV_PLATFORMS : [],
-    resolutions: kind === 'stv' ? STV_RESOLUTIONS : [],
-    choice: {
-      tenant: saved?.tenant && options.tenants.includes(saved.tenant) ? saved.tenant : (options.tenants[0] ?? ''),
-      environment:
-        saved?.environment && options.environments.includes(saved.environment)
-          ? saved.environment
-          : options.environments.includes('dev')
-            ? 'dev'
-            : (options.environments[0] ?? ''),
-      platform: saved?.platform ?? 'web',
-      resolution: saved?.resolution ?? '1280x720'
-    },
-    command: appState.serverCommands[repo] ?? DEFAULT_SERVER_COMMAND,
-    isWorktree: parseWorktreeRoot(readText(joinPath(cwd, '.git')) ?? '') !== null
-  }
-}
-
-const parseChoice = (text: string | undefined): StvChoice | null => {
-  try {
-    const o = text ? JSON.parse(text) : null
-    return o && typeof o === 'object' ? (o as StvChoice) : null
-  } catch {
-    return null
-  }
-}
-
-const isHttpsIn = (text: string): boolean => /^\s*VUE_APP_DEV_SERVER_HTTPS\s*=\s*true\s*$/m.test(text)
-
-const prepareWebEnv = (cwd: string, choice: StvChoice): { error: string | null; isHttps: boolean } => {
-  const root = parseWorktreeRoot(readText(joinPath(cwd, '.git')) ?? '')
-  if (!root) return { error: 'Tenant switching writes .env.local, so it only runs in a ticket worktree', isHttps: false }
-  const tenantEnv = readText(joinPath(cwd, `.env.${choice.tenant}-${choice.environment}`))
-  if (tenantEnv === null) return { error: `No .env.${choice.tenant}-${choice.environment} in the worktree`, isHttps: false }
-  const merged = mergeEnvLocal(readText(joinPath(root, '.env.local')) ?? '', tenantEnv)
-  writeFileSync(joinPath(cwd, '.env.local'), merged, 'utf8')
-  return { error: null, isHttps: isHttpsIn(merged) }
-}
-
-const prepareRevSync = async (cwd: string): Promise<void> => {
-  if (!existsSync(joinPath(cwd, 'node_modules', 'git-rev-sync'))) return
-  const linked = /^gitdir:\s*(.+)$/m.exec(readText(joinPath(cwd, '.git')) ?? '')?.[1]?.trim()
-  const gitDir = linked ? resolvePath(cwd, linked) : null
-  const branch = gitDir ? /^ref: refs\/heads\/(.+)$/m.exec(readText(joinPath(gitDir, 'HEAD')) ?? '')?.[1]?.trim() : null
-  if (!gitDir || !branch || existsSync(joinPath(gitDir, 'refs', 'heads', branch))) return
-  const head = await runGit(cwd, ['rev-parse', 'HEAD'])
-  if (!head.isOk) return
-  try {
-    writeFileSync(joinPath(gitDir, 'packed-refs'), `${head.out.trim()} refs/heads/${branch}\n`, 'utf8')
-  } catch {
-    return
-  }
 }
 
 const startServer = async (
@@ -2796,7 +2710,7 @@ const serverStarts = new Map<string, Promise<unknown>>()
 const startServerFor = async (key: string, cwd: string, body: Record<string, unknown>): Promise<unknown> => {
   const folder = await serverFolderFor(key, cwd)
   if (!folder) return { error: `No folder found for ${key}` }
-  const profile = serverProfile(folder, asServerKind(body.kind))
+  const profile = serverProfile(appState.serverCommands, folder, asServerKind(body.kind))
   const choice = {
     tenant: asString(body.tenant) || profile.choice.tenant,
     environment: asString(body.environment) || profile.choice.environment,
@@ -4357,7 +4271,7 @@ if (!app.requestSingleInstanceLock()) {
     return token ? fetchTicketDetail(appState.settings.jiraBase, token, key) : null
   })
   ipcMain.on('server-profile', (e, cwd: string, kind?: string) => {
-    e.returnValue = serverProfile(cwd, asServerKind(kind))
+    e.returnValue = serverProfile(appState.serverCommands, cwd, asServerKind(kind))
   })
   ipcMain.on('open-in-chrome', (_e, url: string, key?: string) => {
     if (/^https?:\/\/[a-z0-9.-]+(:\d+)?(\/|$)/i.test(url)) openInChrome(url, typeof key === 'string' && /^[A-Z][A-Z0-9]+-\d+$/.test(key) ? key : null)
