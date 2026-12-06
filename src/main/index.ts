@@ -80,8 +80,8 @@ import { parseHandoffSize, type HandoffSize } from './orchestrator/handoffsize'
 import { isHandoffDue, autoHandoffArgs, autoHandoffPrompt } from './orchestrator/autohandoff'
 import { findContinuations, carryOver, launchIdsOf, linksToKnown, type Continuations } from './sessions/continuation'
 import { parseWorkflow, parseHandoffStage, parseAgentFile, parseBoosters } from './orchestrator/flow'
-import { collectDigests, ensureGuide, dayStamp, parseInsights, applyProposal, isInsightsDue, dismissedList, withDismissed, latestDay, reportDay, migrateFactoryDir, aggregateDay, expiredDayFiles, recentDayFiles, isEmptyInsights, storedInsights, appliedList, withProposalStates, type InsightsProposal, type DayMetrics, type Incident } from './insights/insights'
-import type { InsightsReport, FlowAgent, FlowState, FlowTicket } from '../renderer/src/types'
+import { migrateFactoryDir } from './insights/insights'
+import type { FlowAgent, FlowState, FlowTicket } from '../renderer/src/types'
 import { inboxReason, isAnswerCurrent, isFinishedNotifiable, finishedTransitions } from './sessions/inbox'
 import { parseHistory, type PromptEntry } from './sessions/prompthistory'
 import {
@@ -138,7 +138,7 @@ import { worktreeRows, parseCount, isLinkedWorktreeGitFile, branchToDelete, node
 import { parseWorktreeList, ticketFromBranch, gitlabProjectPath, mrStateOf, parseJiraStatus, isWorktreeFinished, createLimiter } from './git/worktreeoverview'
 import type { WorktreeEntry, WorktreeStatus } from '../renderer/src/types'
 import { serverAction, createStartRequests, userStartAnswer, waitingAgentReply } from './devserver/serverguard'
-import { taskContext, startPrompt, parseBgId, ticketPrefix, repoRoots, startArgs, freeSessionArgs, claudeExeCandidates, attachCommand, repoForProject, reviewArgs, addressArgs, addressFollowUp, scoreArgs, insightsTestArgs, warmUpTask, mediaFiles } from './tasks/tasks'
+import { taskContext, startPrompt, parseBgId, ticketPrefix, repoRoots, startArgs, freeSessionArgs, claudeExeCandidates, attachCommand, repoForProject, reviewArgs, addressArgs, addressFollowUp, warmUpTask, mediaFiles } from './tasks/tasks'
 import { searchIssues, fetchDescription, postComment, fetchTransitions, doTransition, fetchTicketDetail, fetchPriority, releaseTransition, unassignIssue, fetchStatus } from './tasks/jira'
 import { checkRelease, isReleasable, releaseTicket, findTestCases, type ReleaseDeps } from './gitlab/release'
 import { worktreeForBranch, safeRelPath, countChanges } from './git/ide'
@@ -270,6 +270,7 @@ import { parseBots, newHumanNotes, watchAction, watchStep, newCommentsPrompt, pa
 import { fetchMyUsername, fetchMrState, fetchMrDiscussions, fetchBlobText } from './gitlab/gitlab'
 import { handoffPrompt } from '../renderer/src/dashboard/sessions/context'
 import { ideFiles, ideSearch, ideStatus, ideRead, ideChanges, ideRefChanges, ideReadRef, ideRefFiles, ideReadHead } from './git/codeview'
+import { INSIGHTS_DIR, LEGACY_FACTORY_DIR, INSIGHTS_CHECK, createInsights } from './insights/runner'
 
 let mainWindow: BrowserWindow
 let tray: Tray
@@ -1926,220 +1927,24 @@ const startReviewParts = (
   return startNamedBackground(startingReviewParts, 'The review in parts is already starting', key, cwd, buildReviewArgs, reviewName(key))
 }
 
-const INSIGHTS_DIR = joinPath(homedir(), '.claude', 'insights')
-const LEGACY_FACTORY_DIR = joinPath(homedir(), '.claude', 'factory')
-const INSIGHTS_WINDOW = 24 * 3_600_000
-const INSIGHTS_TIMEOUT = 15 * 60_000
-const INSIGHTS_CHECK = 3_600_000
-let isInsightsRunning = false
-let insightsError: string | null = null
-
-const insightsPath = (...parts: string[]): string => joinPath(INSIGHTS_DIR, ...parts)
-
-const readJson = (path: string): unknown => {
-  try {
-    return JSON.parse(readFileSync(path, 'utf8'))
-  } catch {
-    return null
-  }
-}
-
-const pushInsights = (): void => sendToDashboard('insights-changed')
-
-const runScoring = (exe: string, day: string): Promise<{ error: string | null }> =>
-  new Promise((resolve) => {
-    const env = { ...process.env }
-    delete env.NO_COLOR
-    let errorText = ''
-    let output = ''
-    let isTimedOut = false
-    const p = spawn(exe, scoreArgs(day, homedir().replace(/\\/g, '/')), {
-      cwd: INSIGHTS_DIR,
-      shell: false,
-      windowsHide: true,
-      env,
-      stdio: ['ignore', 'pipe', 'pipe']
-    })
-    p.stdout?.on('data', (d: Buffer) => {
-      output += d.toString()
-    })
-    const timer = setTimeout(() => {
-      isTimedOut = true
-      if (p.pid) void killProcess(p.pid, true)
-      else p.kill()
-    }, INSIGHTS_TIMEOUT)
-    p.stderr?.on('data', (d: Buffer) => {
-      errorText = (errorText + d.toString()).slice(-2000)
-    })
-    p.on('error', (e) => {
-      clearTimeout(timer)
-      resolve({ error: e.message })
-    })
-    p.on('close', (code) => {
-      clearTimeout(timer)
-      if (isTimedOut) return resolve({ error: 'The scoring run did not finish within 15 min' })
-      if (code === 0 && output.trim()) {
-        const parsed = parseInsights(output, { home: homedir(), day, applied: insightsApplied(), dismissed: insightsDismissed() })
-        if (isEmptyInsights(parsed)) return resolve({ error: 'The analysis returned no usable JSON' })
-        writeDayJson('findings', day, parsed)
-      }
-      resolve({ error: code === 0 ? null : errorText.trim().split(/\r?\n/).pop() || `claude exited with code ${code}` })
-    })
-  })
-
-const pruneInsights = (day: string): void => {
-  for (const dir of ['metrics', 'incidents', 'findings']) {
-    for (const name of expiredDayFiles(listDir(insightsPath(dir)), day)) {
-      try {
-        if (statSync(insightsPath(dir, name)).isFile()) rmSync(insightsPath(dir, name), { force: true })
-      } catch (e) {
-        console.error('[insights] prune failed:', name, e)
-      }
-    }
-  }
-}
-
-const writeDayJson = (dir: string, day: string, value: unknown): void => {
-  mkdirSync(insightsPath(dir), { recursive: true })
-  writeFileSync(insightsPath(dir, `${day}.json`), JSON.stringify(value, null, 2), 'utf8')
-}
-
-const runInsights = async (): Promise<{ error: string | null }> => {
-  if (isInsightsRunning) return { error: 'Insights is already running' }
-  const exe = resolveClaudeExe()
-  if (!exe) return { error: 'claude.exe not found' }
-  isInsightsRunning = true
-  pushInsights()
-  const now = Date.now()
-  const day = dayStamp(new Date(now))
-  let result: { error: string | null } = { error: null }
-  try {
-    migrateFactoryDir(LEGACY_FACTORY_DIR, INSIGHTS_DIR)
-    ensureGuide(insightsPath('guide.md'))
-    if (!existsSync(insightsPath('dismissed.json'))) writeFileSync(insightsPath('dismissed.json'), '[]', 'utf8')
-    const sizeOf = (ticket: string): HandoffSize | null => {
-      const handoff = findHandoff(ticket)
-      return handoff ? handoffSizeOf(handoff) : null
-    }
-    pruneInsights(day)
-    const collected = await collectDigests(projectsDir(), now - INSIGHTS_WINDOW, sizeOf, homedir())
-    if (collected.digests.length) {
-      writeDayJson('metrics', day, aggregateDay(day, collected.digests))
-      writeDayJson('incidents', day, collected.incidents)
-      result = await runScoring(exe, day)
-    }
-  } catch (e) {
-    result = { error: e instanceof Error ? e.message : String(e) }
-  } finally {
-    appState = { ...appState, insightsLastRun: now }
+const { runInsights, checkInsights, insightsReport, applyInsightsProposal, dismissInsightsProposal, testInsightsProposal } = createInsights({
+  getState: () => appState,
+  setInsightsLastRun: (at) => {
+    appState = { ...appState, insightsLastRun: at }
     saveState(statePath, appState)
-    insightsError = result.error
-    isInsightsRunning = false
-    pushInsights()
-  }
-  return result
-}
-
-const checkInsights = (): void => {
-  if (isInsightsDue(appState.insightsLastRun, Date.now())) void runInsights()
-}
-
-const insightsDay = (): string | null => latestDay(listDir(insightsPath('findings')))
-
-const insightsResult = (day: string | null) => (day ? storedInsights(readJson(insightsPath('findings', `${day}.json`)), homedir()) : null)
-
-const insightsProposal = (id: string): InsightsProposal | null => insightsResult(insightsDay())?.proposals.find((p) => p.id === id) ?? null
-
-const insightsDismissed = (): ReturnType<typeof dismissedList> => dismissedList(readJson(insightsPath('dismissed.json')))
-
-const insightsApplied = (): ReturnType<typeof appliedList> => appliedList(readJson(insightsPath('applied.json')))
-
-const insightsReport = (): InsightsReport => {
-  const result = insightsResult(insightsDay())
-  const day = reportDay(listDir(insightsPath('findings')), listDir(insightsPath('metrics')))
-  const incidents = day ? readJson(insightsPath('incidents', `${day}.json`)) : null
-  return {
-    day,
-    result: result ? withProposalStates(result, insightsDismissed(), insightsApplied()) : null,
-    history: recentDayFiles(listDir(insightsPath('metrics'))).flatMap((name) => {
-      const metrics = readJson(insightsPath('metrics', name))
-      return metrics ? [metrics as DayMetrics] : []
-    }),
-    incidents: Array.isArray(incidents) ? (incidents as Incident[]) : [],
-    applied: insightsApplied(),
-    isRunning: isInsightsRunning,
-    lastRun: appState.insightsLastRun,
-    lastError: insightsError
-  }
-}
-
-const confirmInsights = async (p: InsightsProposal): Promise<boolean> => {
-  const options = {
-    type: 'question' as const,
-    buttons: ['Cancel', 'Apply'],
-    defaultId: 0,
-    cancelId: 0,
-    title: 'Claude Cockpit',
-    message: `Apply "${p.title}"?`,
-    detail: `${p.target}\n\n${p.why}\n\n- ${p.find}\n\n+ ${p.replace}`
-  }
-  const parent = dashboardWindow && !dashboardWindow.isDestroyed() ? dashboardWindow : null
-  const answer = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
-  return answer.response === 1
-}
-
-const applyInsightsProposal = async (id: string): Promise<{ error: string | null }> => {
-  const p = insightsProposal(id)
-  if (!p) return { error: 'Proposal not found' }
-  if (insightsApplied().some((a) => a.id === id)) return { error: 'Already applied' }
-  if (!(await confirmInsights(p))) return { error: 'cancelled' }
-  const text = readText(p.target)
-  if (text === null) return { error: `Cannot read ${p.target}` }
-  const result = applyProposal(text, p)
-  if ('error' in result) return { error: result.error }
-  try {
-    writeFileSync(p.target, result.text, 'utf8')
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : String(e) }
-  }
-  let recordError: string | null = null
-  try {
-    const entry = { id: p.id, target: p.target, title: p.title, day: dayStamp(new Date()), metric: p.metric }
-    const stored = readJson(insightsPath('applied.json'))
-    mkdirSync(INSIGHTS_DIR, { recursive: true })
-    writeFileSync(insightsPath('applied.json'), JSON.stringify([...(Array.isArray(stored) ? stored : []), entry], null, 2), 'utf8')
-  } catch (e) {
-    recordError = `Applied, but not recorded in applied.json: ${e instanceof Error ? e.message : String(e)}`
-  }
-  pushInsights()
-  return { error: recordError }
-}
-
-const dismissInsightsProposal = (id: string): { error: string | null } => {
-  const p = insightsProposal(id)
-  if (!p) return { error: 'Proposal not found' }
-  try {
-    mkdirSync(INSIGHTS_DIR, { recursive: true })
-    writeFileSync(insightsPath('dismissed.json'), JSON.stringify(withDismissed(insightsDismissed(), p), null, 2), 'utf8')
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : String(e) }
-  }
-  pushInsights()
-  return { error: null }
-}
-
-const testInsightsProposal = async (id: string): Promise<{ error: string | null; sessionId?: string }> => {
-  const p = insightsProposal(id)
-  if (!p) return { error: 'Proposal not found' }
-  const exe = resolveClaudeExe()
-  if (!exe) return { error: 'claude.exe not found' }
-  const out = await spawnBackground(exe, joinPath(homedir(), '.claude'), insightsTestArgs(p))
-  const shortId = parseBgId(out)
-  if (!shortId) return { error: out.trim().split(/\r?\n/).pop() || 'claude did not start' }
-  const sessionId = (await waitForSessionId(shortId, 10000)) ?? shortId
-  void refreshAgents().then(rescanAndPush)
-  return { error: null, sessionId }
-}
+  },
+  getDashboardWindow: () => dashboardWindow,
+  sendToDashboard: (channel, ...args) => sendToDashboard(channel, ...args),
+  listDir: (dir) => listDir(dir),
+  readText: (file) => readText(file),
+  resolveClaudeExe: () => resolveClaudeExe(),
+  spawnBackground: (exe, cwd, args, isOrchestrated) => spawnBackground(exe, cwd, args, isOrchestrated),
+  waitForSessionId: (shortId, timeoutMs) => waitForSessionId(shortId, timeoutMs),
+  findHandoff: (ticket) => findHandoff(ticket),
+  handoffSizeOf: (path) => handoffSizeOf(path),
+  refreshAgents: () => refreshAgents(),
+  rescanAndPush: () => rescanAndPush()
+})
 
 const branchFolder = async (repo: string, branch: string): Promise<string | null> => {
   const list = await runGit(repo, ['worktree', 'list', '--porcelain'])
