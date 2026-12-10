@@ -63,6 +63,7 @@ import {
 import { detectWorktreeRepo, parseWorktreeRoot } from './git/worktree'
 import { branchTicket, parsePrefixes } from './tasks/ticket'
 import { fetchIssue } from './tasks/jira'
+import { migrateRepoByPrefix, resolveProject, learnRule, sameFolder } from './tasks/projects'
 import { computeFinished, branchKey } from './sessions/finished'
 import {
   findTaskFolder,
@@ -139,7 +140,7 @@ import { worktreeRows, parseCount, isLinkedWorktreeGitFile, branchToDelete, node
 import { parseWorktreeList, ticketFromBranch, gitlabProjectPath, mrStateOf, parseJiraStatus, isWorktreeFinished, createLimiter } from './git/worktreeoverview'
 import type { WorktreeEntry, WorktreeStatus } from '../renderer/src/types'
 import { serverAction, createStartRequests, userStartAnswer, waitingAgentReply } from './devserver/serverguard'
-import { taskContext, startPrompt, parseBgId, ticketPrefix, repoRoots, startArgs, freeSessionArgs, claudeExeCandidates, attachCommand, repoForProject, reviewArgs, addressArgs, addressFollowUp, warmUpTask, mediaFiles } from './tasks/tasks'
+import { taskContext, startPrompt, parseBgId, repoRoots, startArgs, freeSessionArgs, claudeExeCandidates, attachCommand, repoForProject, reviewArgs, addressArgs, addressFollowUp, warmUpTask, mediaFiles } from './tasks/tasks'
 import { searchIssues, fetchDescription, postComment, fetchTransitions, doTransition, fetchTicketDetail, fetchPriority, releaseTransition, unassignIssue, fetchStatus } from './tasks/jira'
 import { checkRelease, isReleasable, releaseTicket, findTestCases, type ReleaseDeps } from './gitlab/release'
 import { worktreeForBranch, safeRelPath, countChanges } from './git/ide'
@@ -161,6 +162,7 @@ import {
   applyTicketFinished,
   overrideTicket,
   visibleBounds,
+  loadProjects,
   type State,
   type StartView
 } from './core/store'
@@ -836,10 +838,18 @@ const openWorktree = (path: string): void => {
   else resumeOrNotify(newest)
 }
 
+const ticketTitle = (key: string): string => {
+  const isKey = (t: { key: string }): boolean => t.key === key
+  return myTasks.tickets.find(isKey)?.summary ?? appState.jira[key]?.summary ?? ''
+}
+
+const repoForTicket = (key: string): string | null =>
+  resolveProject(key, ticketTitle(key), appState.settings.projects)
+
 const knownRepoRoots = (): string[] => {
   const roots = new Map<string, string>()
   const toRootPath = (r: { path: string }): string => r.path
-  for (const p of [...repoRoots(lastSessions).map(toRootPath), ...Object.values(appState.repoByPrefix)])
+  for (const p of [...repoRoots(lastSessions).map(toRootPath), ...appState.settings.projects.map(toRootPath)])
     if (!roots.has(normalizePath(p))) roots.set(normalizePath(p), p)
   return [...roots.values()]
 }
@@ -1326,7 +1336,7 @@ const startTask = async (
   let isStarted = false
   let isWarmingUp = false
   try {
-    appState = { ...appState, repoByPrefix: { ...appState.repoByPrefix, [ticketPrefix(key)]: repo } }
+    appState.settings.projects = learnRule(appState.settings.projects, key, title, repo)
     saveState(statePath, appState)
     const worktree = taskWorktree(repo, key)
     const isExisting = isLinkedWorktreeGitFile(readText(joinPath(worktree, '.git')) ?? '')
@@ -1421,7 +1431,7 @@ const changeRoutine = (prompt: string): Promise<{ error: string | null; sessionI
   startBackgroundIn(joinPath(homedir(), '.claude'), routineChangeArgs(prompt))
 
 const taskFolder = (key: string): string | undefined => {
-  const repo = appState.repoByPrefix[ticketPrefix(key)]
+  const repo = repoForTicket(key) ?? undefined
   const worktree = repo ? taskWorktree(repo, key) : null
   const newest = lastSessions
     .filter((s) => s.ticket?.toUpperCase() === key.toUpperCase() && s.projectPath)
@@ -2694,7 +2704,7 @@ const serverFolderFor = async (key: string, cwd: string): Promise<string | null>
     const top = await runGit(cwd, ['rev-parse', '--show-toplevel'])
     return top.isOk ? top.out.trim().replace(/\//g, '\\') : cwd
   }
-  const repo = appState.repoByPrefix[ticketPrefix(key)]
+  const repo = repoForTicket(key)
   const worktree = repo ? taskWorktree(repo, key) : null
   if (worktree && existsSync(worktree)) return worktree
   return (
@@ -2929,7 +2939,7 @@ const bridgeRoutes = {
           ...Object.fromEntries(Object.entries(appState.jira).map(([k, v]) => [k, v.summary ?? '']))
         },
         mrs: mrItems,
-        repoFor: (key) => appState.repoByPrefix[ticketPrefix(key)] ?? repoRoots(lastSessions)[0]?.path ?? null
+        repoFor: (key) => repoForTicket(key) ?? repoRoots(lastSessions)[0]?.path ?? null
       }
     )
     return request ? startJobs([request]) : { error: 'unknown ticket or MR' }
@@ -3874,6 +3884,9 @@ if (!app.requestSingleInstanceLock()) {
   startBridge(join(homedir(), '.claude', 'cockpit.json'), bridgeRoutes)
   statePath = join(app.getPath('userData'), 'state.json')
   appState = loadState(statePath)
+  appState.settings.projects = migrateRepoByPrefix(appState.settings.projects, appState.repoByPrefix)
+  appState.repoByPrefix = {}
+  saveState(statePath, appState)
   session.defaultSession.webRequest.onBeforeSendHeaders(
     { urls: ['https://*/api/v4/projects/*/uploads/*', 'http://*/api/v4/projects/*/uploads/*', 'https://*/-/project/*/uploads/*', 'http://*/-/project/*/uploads/*'] },
     (details, callback) => {
@@ -3953,7 +3966,8 @@ if (!app.requestSingleInstanceLock()) {
       orchestratorBots: appState.settings.orchestratorBots,
       timesheetHours: appState.settings.timesheetHours,
       isSleepEnabled: appState.settings.isSleepEnabled,
-      sleepAfterHours: appState.settings.sleepAfterHours
+      sleepAfterHours: appState.settings.sleepAfterHours,
+      projects: appState.settings.projects
     }
   })
   ipcMain.on('set-settings', (_e, patch: Partial<State['settings']>) => {
@@ -3997,6 +4011,7 @@ if (!app.requestSingleInstanceLock()) {
     if (typeof patch.isSleepEnabled === 'boolean') appState.settings.isSleepEnabled = patch.isSleepEnabled
     if (typeof patch.sleepAfterHours === 'number' && patch.sleepAfterHours > 0)
       appState.settings.sleepAfterHours = patch.sleepAfterHours
+    if (Array.isArray(patch.projects)) appState.settings.projects = loadProjects(patch.projects)
     saveState(statePath, appState)
     void refreshFinishSignals()
   })
@@ -4636,7 +4651,18 @@ ${text.length > 600 ? `${text.slice(0, 600)}…` : text}` : line
   ipcMain.on('open-task-code', (_e, key: string) => openTaskCode(key))
   ipcMain.handle('open-task-claude', (_e, key: string, termId: string, cols: number, rows: number) => openTaskClaude(key, termId, cols, rows))
   ipcMain.on('task-repos', (e) => {
-    e.returnValue = { roots: repoRoots(lastSessions), byPrefix: appState.repoByPrefix }
+    const toProjectRoot = (p: { path: string; name: string }): { path: string; name: string } => ({ path: p.path, name: p.name })
+    const projectRoots = appState.settings.projects.map(toProjectRoot)
+    const isUnlisted = (r: { path: string }): boolean => !projectRoots.some((p) => sameFolder(p.path, r.path))
+    const sessionRoots = repoRoots(lastSessions).filter(isUnlisted)
+    const toTicketKey = (t: { key: string }): string => t.key
+    const keys = new Set([...myTasks.tickets.map(toTicketKey), ...Object.keys(appState.jira)])
+    const byTicket: Record<string, string> = {}
+    for (const key of keys) {
+      const path = repoForTicket(key)
+      if (path) byTicket[key] = path
+    }
+    e.returnValue = { roots: [...projectRoots, ...sessionRoots], byTicket }
   })
   ipcMain.handle('pick-repo', async (e) => {
     const parent = BrowserWindow.fromWebContents(e.sender)

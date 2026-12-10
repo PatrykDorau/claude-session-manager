@@ -25,6 +25,15 @@ describe('approvals filter and marks', () => {
     const rows = [row('m1', { state: 'merged' }), row('a', {}), row('m2', { state: 'merged' }), row('b', {})]
     expect(mergedLast(rows).map((r) => r.key)).toEqual(['a', 'b', 'm1', 'm2'])
   })
+
+  it('marks closed merge requests as closed, even when I approved them', () => {
+    expect(mrMark(row('a', { state: 'closed', isApprovedByMe: true }))).toBe('closed')
+  })
+
+  it('moves closed merge requests below the merged ones', () => {
+    const rows = [row('c1', { state: 'closed' }), row('m1', { state: 'merged' }), row('a', {})]
+    expect(mergedLast(rows).map((r) => r.key)).toEqual(['a', 'm1', 'c1'])
+  })
 })
 
 const mr = (over: Partial<MrRow>): MrRow => ({

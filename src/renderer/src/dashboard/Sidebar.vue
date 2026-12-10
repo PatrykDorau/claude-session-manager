@@ -14,7 +14,7 @@ const props = defineProps<{
   usage: UsageResult | null
   isListOpen: boolean
 }>()
-const emit = defineEmits<{ select: [page: DashboardPage]; settings: []; startJobs: [] }>()
+const emit = defineEmits<{ select: [page: DashboardPage]; settings: []; startJobs: []; newSession: [] }>()
 
 type Entry = { page: DashboardPage; label: string; icon: IconName; isSoon: boolean }
 const TOP_ENTRIES: Entry[] = [
@@ -92,6 +92,7 @@ const showSidebar = (): void => window.api.showSidebar()
       </button>
       <template v-if="groupIndex === 0">
         <button class="nav" title="Start jobs…" @click="emit('startJobs')"><Icon name="play" :size="19" /></button>
+        <button class="nav" title="New session (Ctrl+Shift+N)" @click="emit('newSession')"><Icon name="plus" :size="19" /></button>
         <span class="grow" />
       </template>
     </template>

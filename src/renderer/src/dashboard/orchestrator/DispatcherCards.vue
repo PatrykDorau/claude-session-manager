@@ -1,17 +1,13 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import type { InboxItem } from '../../types'
-import { PERMISSION_KEYS, optionKey, type InboxRow } from '../sessions/inbox'
+import type { InboxRow } from '../sessions/inbox'
+import { inboxOptions, inboxQuestion, type InboxOption } from '../sessions/inboxanswer'
 import { ago } from '../../display'
 import Icon from '../ui/Icon.vue'
 
 const props = defineProps<{ rows: InboxRow[] }>()
 const emit = defineEmits<{ open: [row: InboxRow] }>()
-
-interface CardOption {
-  key: string
-  label: string
-}
 
 const items = ref<Record<string, InboxItem | null>>({})
 const errors = ref<Record<string, string>>({})
@@ -29,20 +25,8 @@ const loadStale = (rows: InboxRow[]): void => {
 }
 watch(() => props.rows, loadStale, { immediate: true })
 
-const questionOf = (row: InboxRow): string => {
-  const item = items.value[row.sessionId]
-  return item?.question ?? item?.pendingTool?.input ?? ''
-}
-const toOption = (label: string, index: number): CardOption => ({ key: optionKey(index), label })
-const optionsOf = (row: InboxRow): CardOption[] => {
-  const item = items.value[row.sessionId]
-  if (!item?.isWritable || !item.pendingTool) return []
-  if (item.reason === 'question') return item.questionOptions.map(toOption)
-  return [
-    { key: PERMISSION_KEYS.yes, label: 'Yes' },
-    { key: PERMISSION_KEYS.no, label: 'No' }
-  ]
-}
+const questionOf = (row: InboxRow): string => inboxQuestion(items.value[row.sessionId] ?? null)
+const optionsOf = (row: InboxRow): InboxOption[] => inboxOptions(items.value[row.sessionId] ?? null)
 const answer = async (row: InboxRow, key: string): Promise<void> => {
   const toolUseId = items.value[row.sessionId]?.pendingTool?.toolUseId
   if (!toolUseId) return

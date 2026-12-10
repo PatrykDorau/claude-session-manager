@@ -16,6 +16,7 @@ import ContextChip from '../sessions/ContextChip.vue'
 import ClaudeStrip from '../panel/ClaudeStrip.vue'
 import { claudePaneMode, type ClaudePaneMode } from '../panel/claudepane'
 import SessionMenu from '../sessions/SessionMenu.vue'
+import { readPins, togglePin, writePins } from '../panel/commandpanel'
 import { clampSize, readSize, writeSize, readFlag } from '../dashboard'
 import QuickActions from '../panel/QuickActions.vue'
 import ServerPanel from '../servers/ServerPanel.vue'
@@ -53,6 +54,12 @@ const isClaudeShown = computed(toIsClaudeShown)
 const isSplit = computed(() => isClaudeShown.value)
 const sideWidth = ref(readSize('dash.sideWidth', 820))
 const stripLabel = computed(() => session.value?.name ?? session.value?.projectName ?? null)
+const STATUS_DOT: Record<string, string> = {
+  working: '#6aa9ff',
+  waiting: '#e8b84a',
+  checkout: '#5ec8ff',
+  idle: '#666d78'
+}
 const stripColor = computed(() => (session.value ? (session.value.isLive ? 'var(--ok)' : '#666d78') : null))
 const resizeLeft = (delta: number): void => {
   if (tab.value === 'changes') {
@@ -137,6 +144,18 @@ const session = computed(
 watch(() => session.value?.id ?? null, (id) => emitViewing('viewing', id), { immediate: true })
 onActivated(() => emitViewing('viewing', session.value?.id ?? null))
 onDeactivated(() => emitViewing('viewing', null))
+const panelPins = ref<string[]>(readPins())
+const isPinned = computed(() => !!session.value && panelPins.value.includes(session.value.id))
+const refreshPins = (): void => {
+  panelPins.value = readPins()
+}
+onActivated(refreshPins)
+const togglePanelPin = (): void => {
+  if (!session.value) return
+  if (isPinned.value && !window.confirm('Unpin this session from the command panel grid?')) return
+  panelPins.value = togglePin(readPins(), session.value.id)
+  writePins(panelPins.value)
+}
 const isViewActive = ref(true)
 const markSeen = (): void => {
   if (isViewActive.value && props.row.review === 'new-changes') window.api.markMrSeen(props.row.key)
@@ -288,25 +307,25 @@ onBeforeUnmount(() => {
         <span v-if="status?.problem" class="st bad" :title="status.problem">GitLab: {{ status.problem }}</span>
       </div>
       <div class="bar">
-        <nav class="tabs">
-          <button :class="{ on: tab === 'overview' }" @click="tab = 'overview'"><Icon name="fileText" :size="15" />Overview<span v-if="threads.length" class="count">{{ threads.filter((d) => !d.isSystem).length }}</span></button>
-          <button :class="{ on: tab === 'server' }" @click="tab = 'server'"><Icon name="server" :size="15" />Server<span v-if="server" class="dot" /></button>
-          <button :class="{ on: tab === 'changes' }" @click="tab = 'changes'">
-            <Icon name="code" :size="15" />Changes<span v-if="files" class="count">{{ files.length }}</span>
-          </button>
-        </nav>
         <span class="sub">
           <Icon name="user" :size="13" />{{ row.author }}
           <Icon name="branch" :size="13" /><a class="bref" :href="branchUrl(row.sourceBranch)" target="_blank" :title="`Open ${row.sourceBranch} in GitLab`">{{ row.sourceBranch }}</a><span class="arrow">→</span><a class="bref" :href="branchUrl(row.targetBranch)" target="_blank">{{ row.targetBranch }}</a>
         </span>
         <span class="grow" />
         <ContextChip v-if="session" :session="session" :mode="mode" />
-        <SessionMenu v-if="session" :color="stripColor" :is-stop-disabled="mode !== 'attach'" @stop="stopTurn" />
+        <SessionMenu v-if="session" :color="stripColor" :is-pinned="isPinned" is-pin-shown :is-stop-disabled="mode !== 'attach'" @pin="togglePanelPin" @stop="stopTurn" />
         <MrHeaderControls part="actions" :row="row" :state="state" :is-gone="isGone" :is-address-pending="isAddressPending" :open-items="openItems" @address-comments="addressComments" />
         <button v-if="!isMine" class="btn primary" :disabled="isStarting || isGone" @click="review">
           <Icon name="play" :size="13" />{{ isStarting ? 'Starting review…' : row.review === 'not-reviewed' ? 'Review' : 'Review again' }}
         </button>
       </div>
+      <nav class="tabs">
+        <button :class="{ on: tab === 'overview' }" @click="tab = 'overview'"><Icon name="fileText" :size="15" />Overview<span v-if="threads.length" class="count">{{ threads.filter((d) => !d.isSystem).length }}</span></button>
+        <button :class="{ on: tab === 'server' }" @click="tab = 'server'"><Icon name="server" :size="15" />Server<span v-if="server" class="dot" /></button>
+        <button :class="{ on: tab === 'changes' }" @click="tab = 'changes'">
+          <Icon name="code" :size="15" />Changes<span v-if="files" class="count">{{ files.length }}</span>
+        </button>
+      </nav>
       <div v-if="startError" class="warn">{{ startError }}</div>
       <div v-if="actionError" class="warn">GitLab: {{ actionError }}</div>
       <div v-if="notice" class="notice">{{ notice }}<button class="linkbtn" @click="notice = null">Dismiss</button></div>
@@ -343,19 +362,19 @@ onBeforeUnmount(() => {
       <Splitter v-if="isSplit" @resize="resizeLeft" @done="saveLeftWidth" />
     <section v-show="isClaudeShown" class="pane claude">
       <div class="chead">
+        <div class="stabs">
+          <button
+            v-for="t in paneSessions"
+            :key="t.session.id"
+            :class="{ on: t.session.id === session?.id }"
+            :title="`${t.session.name ?? t.session.projectName} · ${t.session.status}`"
+            @click="pickedSessionId = t.session.id"
+          >
+            <i :style="{ background: t.session.isLive ? (STATUS_DOT[t.session.status] ?? '#666d78') : '#3a414c' }" />{{ t.session.name ?? t.label }}<span class="sstate">{{ t.session.isLive ? t.session.status : 'closed' }}</span>
+          </button>
+        </div>
         <span class="grow" />
-        <button v-if="tab !== 'server'" class="collapse" title="Hide Claude" @click="toggleClaudePane">▸</button>
-      </div>
-      <div v-if="paneSessions.length > 1" class="stabs">
-        <button
-          v-for="t in paneSessions"
-          :key="t.session.id"
-          :class="{ on: t.session.id === session?.id }"
-          :title="`${t.session.name ?? t.session.projectName} · ${t.session.status}`"
-          @click="pickedSessionId = t.session.id"
-        >
-          <i :class="{ live: t.session.isLive }" />{{ t.label }}
-        </button>
+        <button v-if="tab !== 'server'" class="collapse" title="Hide Claude" aria-label="Hide Claude" @click="toggleClaudePane"><Icon name="panelClose" :size="16" /></button>
       </div>
       <div v-if="isAddressPending" class="pending"><span class="spin" />Starting a Claude session for the review comments. It opens here when it is ready.</div>
       <ClaudeTerminal
@@ -458,12 +477,16 @@ onBeforeUnmount(() => {
 .tabs {
   display: flex;
   gap: 4px;
-  align-self: stretch;
+  margin: 0 -16px;
+  padding: 0 16px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
 .tabs button {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  height: 38px;
   padding: 0 10px;
   font: 500 13px var(--font-ui);
   color: var(--text-4);
@@ -492,7 +515,6 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  margin-left: 10px;
   overflow: hidden;
   white-space: nowrap;
   font-size: 12px;
@@ -647,11 +669,14 @@ onBeforeUnmount(() => {
   background: var(--bg-editor);
 }
 .stabs {
-  flex: none;
   display: flex;
   gap: 2px;
-  padding: 4px 6px;
-  border-bottom: 1px solid var(--line);
+  min-width: 0;
+  overflow: hidden;
+}
+.sstate {
+  font-size: 11px;
+  color: var(--text-4);
 }
 .stabs button {
   display: inline-flex;
@@ -680,28 +705,31 @@ onBeforeUnmount(() => {
   border-radius: 50%;
   background: #666d78;
 }
-.stabs i.live {
-  background: var(--ok, #3fb950);
-}
 .chead {
   flex: none;
   display: flex;
+  align-items: center;
   padding: 4px 6px;
   border-bottom: 1px solid var(--line);
 }
 .collapse {
-  width: 26px;
-  height: 26px;
-  font-size: 13px;
-  color: var(--text-4);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--text-3);
   background: none;
-  border: none;
+  border: 1px solid transparent;
   border-radius: 6px;
   cursor: pointer;
 }
+.collapse :deep(.icon) {
+  transform: scaleX(-1);
+}
 .collapse:hover {
   color: var(--text);
-  background: var(--bg-2);
+  background: var(--bg-3);
+  border-color: var(--line-3);
 }
 .pane {
   flex: 1;

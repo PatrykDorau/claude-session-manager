@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import type { AgentGroup, DevServer, LocalHost, MrRow, MyMrs, MyTasks, Session, TaskMeta, UsageResult } from '../types'
 import { buildCards, splitSections } from '../cards'
 import { buildTaskRows } from '../taskview'
@@ -21,8 +21,9 @@ import InsightsView from './insights/InsightsView.vue'
 import TimesheetView from './timesheet/TimesheetView.vue'
 import FlowView from './orchestrator/FlowView.vue'
 import CoordinatorView from './orchestrator/CoordinatorView.vue'
-import { mrOfSession } from './panel/commandpanel'
+import { mrOfSession, readPins, writePins } from './panel/commandpanel'
 import StartJobsDialog from './orchestrator/StartJobsDialog.vue'
+import FreeSessionDialog from './sessions/FreeSessionDialog.vue'
 import type { Job, OrchestratorState } from '../../../main/orchestrator/orchestrator'
 import { attentionCount } from './orchestrator/orchestrator'
 import InboxPopup from './sessions/InboxPopup.vue'
@@ -38,6 +39,7 @@ import { FOCUS_PING_MS, startFocusPing, type ActivitySurface } from './sessions/
 import { countOpenHosts } from './servers/hosts'
 import { onVisible, whenVisible } from './ui/visibility'
 import { appShortcut } from './shortcuts'
+import { isBackKey, isEditableTarget, popEntry, pushEntry, type NavEntry } from './navhistory'
 import DispatcherOverlay from './orchestrator/DispatcherOverlay.vue'
 
 const sessions = ref<Session[]>([])
@@ -118,9 +120,14 @@ const mrForTicket = (key: string): MrRow | null => {
   return list.find((m) => m.author === myMrs.value.myName) ?? list[0] ?? null
 }
 const tabRequest = ref<TabRequest | null>(null)
+const startRequest = ref<{ key: string; at: number } | null>(null)
 const openTicket = (key: string): void => {
   page.value = 'tickets'
   selectedKey.value = key
+}
+const requestStart = (key: string): void => {
+  openTicket(key)
+  startRequest.value = { key, at: Date.now() }
 }
 const openMr = (key: string, sessionId: string | null = null, isFromMrList = false): void => {
   if (!key) return
@@ -184,7 +191,50 @@ const viewingId = computed(() => {
 })
 watch(viewingId, (id) => window.api.setViewingSession(id), { immediate: true })
 const isPromptSearchOpen = ref(false)
+const navHistory = ref<NavEntry[]>([])
+const isGoingBack = ref(false)
+const currentEntry = computed<NavEntry | null>(() => {
+  if (page.value === 'tickets' && selectedKey.value) return { kind: 'ticket', key: selectedKey.value }
+  if (isMrPage.value && selectedMrKey.value) return { kind: 'mr', key: selectedMrKey.value }
+  return null
+})
+const recordEntry = (entry: NavEntry | null): void => {
+  if (entry && !isGoingBack.value) navHistory.value = pushEntry(navHistory.value, entry)
+}
+watch(currentEntry, recordEntry)
+const backTarget = computed(() => popEntry(navHistory.value, isEntryAlive, currentEntry.value !== null))
+const previousEntryKey = computed(() => backTarget.value.entry?.key ?? null)
+const isEntryAlive = (entry: NavEntry): boolean => {
+  const isSameKey = (row: { key: string }): boolean => row.key === entry.key
+  return entry.kind === 'ticket' ? rows.value.some(isSameKey) : myMrs.value.items.some(isSameKey)
+}
+const goBack = (): void => {
+  const popped = backTarget.value
+  if (!popped.entry) return
+  isGoingBack.value = true
+  navHistory.value = popped.history
+  if (popped.entry.kind === 'ticket') openTicket(popped.entry.key)
+  else {
+    page.value = 'mrs'
+    selectedMrKey.value = popped.entry.key
+  }
+  void nextTick(() => {
+    isGoingBack.value = false
+  })
+}
+const onMouseBack = (ev: MouseEvent): void => {
+  if (ev.button !== 3) return
+  ev.preventDefault()
+  goBack()
+}
 const onGlobalKey = (ev: KeyboardEvent): void => {
+  const isTypingTarget = !!document.activeElement?.closest('.xterm') || isEditableTarget(ev.target as HTMLElement | null)
+  if (isBackKey(ev, isTypingTarget)) {
+    if (!backTarget.value.entry) return
+    ev.preventDefault()
+    if (!ev.repeat) goBack()
+    return
+  }
   const shortcut = appShortcut(ev)
   if (!shortcut) return
   ev.preventDefault()
@@ -192,6 +242,10 @@ const onGlobalKey = (ev: KeyboardEvent): void => {
   if (ev.repeat) return
   if (shortcut === 'dispatcher') {
     void toggleDispatcher()
+    return
+  }
+  if (shortcut === 'newSession') {
+    isFreeSessionOpen.value = true
     return
   }
   promptTargetId.value = viewingId.value
@@ -292,6 +346,16 @@ const openSessionTask = (session: Session): void => {
 }
 const orchestratorJobs = ref<Job[]>([])
 const isStartJobsOpen = ref(false)
+const isFreeSessionOpen = ref(false)
+const onFreeSessionStarted = (id: string): void => {
+  isFreeSessionOpen.value = false
+  const pins = readPins()
+  if (!pins.includes(id)) writePins([...pins, id])
+  openPage('today')
+}
+const closeFreeSession = (): void => {
+  isFreeSessionOpen.value = false
+}
 const applyOrchestrator = (state: OrchestratorState): void => {
   orchestratorJobs.value = state.jobs
   dispatcherId.value = state.dispatcherSessionId
@@ -410,6 +474,7 @@ onMounted(() => {
   window.api.onFocusSession(focusSession)
   window.api.onInboxNext(jumpToNext)
   window.addEventListener('keydown', onGlobalKey, true)
+  window.addEventListener('mouseup', onMouseBack)
   stopOrchestrator = window.api.onOrchestrator(applyOrchestrator)
   void window.api.getOrchestrator().then(applyOrchestrator)
   void loadTree()
@@ -422,6 +487,7 @@ onBeforeUnmount(() => {
   stopPing?.()
   stopVisible?.()
   window.removeEventListener('keydown', onGlobalKey, true)
+  window.removeEventListener('mouseup', onMouseBack)
   if (treeTimer) clearTimeout(treeTimer)
   isUnmounted = true
   if (hostsTimer) clearTimeout(hostsTimer)
@@ -440,7 +506,9 @@ onBeforeUnmount(() => {
       @select="selectPage"
       @settings="isSettingsOpen = true"
       @start-jobs="isStartJobsOpen = true"
+      @new-session="isFreeSessionOpen = true"
     />
+    <FreeSessionDialog v-if="isFreeSessionOpen" @close="closeFreeSession" @started="onFreeSessionStarted" />
     <StartJobsDialog
       v-if="isStartJobsOpen"
       :tickets="myTasks.tickets"
@@ -455,6 +523,7 @@ onBeforeUnmount(() => {
       :style="{ width: `${listWidth}px` }"
     >
       <header class="colhead">
+        <button v-if="previousEntryKey" class="backbtn" title="Back (Alt+←)" @click="goBack">← {{ previousEntryKey }}</button>
         <h2>{{ PAGE_TITLES[page] }}</h2>
         <span class="ccount">{{ counts[page] }}</span>
         <span class="grow" />
@@ -500,6 +569,7 @@ onBeforeUnmount(() => {
         :sessions="sessions"
         @select="selectTicket"
         @open-mr="openMr"
+        @start="requestStart"
         @settings="isSettingsOpen = true"
       />
     </div>
@@ -576,6 +646,7 @@ onBeforeUnmount(() => {
         :stage="tasks[selectedRow.key]?.stage ?? null"
         :reached="tasks[selectedRow.key]?.reached ?? []"
         :tab-request="tabRequest"
+        :start-request="startRequest"
         @open-mr="openMr"
         @viewing="viewedTabId = $event"
       />
@@ -671,6 +742,15 @@ onBeforeUnmount(() => {
   margin: 0;
   font: 600 14px var(--font-ui);
   color: var(--text);
+}
+.backbtn {
+  padding: 3px 8px;
+  font: 12px var(--font-ui);
+  color: var(--text-3);
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
 }
 .ccount {
   font-size: 12px;

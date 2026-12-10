@@ -5,6 +5,7 @@ import type { Placement } from '../window/pane'
 import { emptyOrchestrator, loadOrchestrator, type OrchestratorState } from '../orchestrator/orchestrator'
 import type { RestoreState } from '../sessions/restore'
 import { STAGES, type Stage } from '../../renderer/src/types'
+import type { Project, ProjectRule } from '../tasks/projects'
 
 export type ClickAction =
   | 'project-cmd'
@@ -37,6 +38,7 @@ export interface Settings {
   timesheetHours: number
   isSleepEnabled: boolean
   sleepAfterHours: number
+  projects: Project[]
 }
 
 export type StartView = 'ask' | 'sidebar' | 'dashboard'
@@ -132,7 +134,8 @@ const DEFAULT_SETTINGS: Settings = {
   orchestratorBots: '',
   timesheetHours: 8,
   isSleepEnabled: true,
-  sleepAfterHours: 8
+  sleepAfterHours: 8,
+  projects: []
 }
 
 const DEFAULT_DOCK: DockState = {
@@ -182,6 +185,20 @@ const loadQuickActions = (v: unknown): QuickAction[] => {
         Array.isArray(stages) ? { label, prompt, stages: stages.filter((st): st is Stage => STAGES.includes(st)) } : { label, prompt }
       ) : DEFAULT_QUICK_ACTIONS
 }
+
+const loadProjectRule = (r: unknown): ProjectRule[] =>
+  isObject(r) && typeof r.prefix === 'string' && (typeof r.tag === 'string' || r.tag === null)
+    ? [{ prefix: r.prefix.toUpperCase(), tag: r.tag === null ? null : r.tag.toUpperCase() }]
+    : []
+
+export const loadProjects = (v: unknown): Project[] =>
+  Array.isArray(v)
+    ? v.flatMap((p): Project[] =>
+        isObject(p) && typeof p.name === 'string' && typeof p.path === 'string'
+          ? [{ name: p.name, path: p.path, rules: Array.isArray(p.rules) ? p.rules.flatMap(loadProjectRule) : [] }]
+          : []
+      )
+    : []
 
 const MIN_VISIBLE = 100
 
@@ -308,7 +325,8 @@ export function loadState(file: string): State {
         sleepAfterHours:
           typeof s.sleepAfterHours === 'number' && s.sleepAfterHours > 0
             ? s.sleepAfterHours
-            : DEFAULT_SETTINGS.sleepAfterHours
+            : DEFAULT_SETTINGS.sleepAfterHours,
+        projects: loadProjects(s.projects)
       }
     }
   } catch {

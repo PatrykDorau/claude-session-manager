@@ -41,7 +41,7 @@ import Icon from '../ui/Icon.vue'
 import type { MenuItem } from '../../types'
 import StartSessionPopover from '../../components/StartSessionPopover.vue'
 
-const props = defineProps<{ row: TaskRow; servers: DevServer[]; mrUrl: string | null; mr?: MrRow | null; myName?: string | null; mrSession?: Session | null; stage?: Stage | null; reached?: Stage[]; tabRequest?: TabRequest | null }>()
+const props = defineProps<{ row: TaskRow; servers: DevServer[]; mrUrl: string | null; mr?: MrRow | null; myName?: string | null; mrSession?: Session | null; stage?: Stage | null; reached?: Stage[]; tabRequest?: TabRequest | null; startRequest?: { key: string; at: number } | null }>()
 const emit = defineEmits<{ 'open-mr': [key: string]; viewing: [id: string | null] }>()
 const emitViewing = (name: 'viewing', id: string | null): void => emit(name, id)
 
@@ -105,6 +105,10 @@ const ticks = ref<Record<string, number>>({})
 const openedIds = ref<string[]>([])
 const detail = ref<SessionDetail | null>(null)
 const isStartOpen = ref(false)
+const openStartOnRequest = (request: { key: string; at: number } | null | undefined): void => {
+  if (request && request.key === props.row.key) isStartOpen.value = true
+}
+watch(() => props.startRequest, openStartOnRequest, { immediate: true })
 const isTestCasesOpen = ref(false)
 let detailLoadedAt = 0
 let detailTimer: ReturnType<typeof setTimeout> | null = null
@@ -637,12 +641,6 @@ onBeforeUnmount(() => {
       </div>
       <MrDraftsBar v-if="mrState" :key="mrStateId" :state="mrState" :is-gone="false" @open-draft="openDraft" />
       <div class="bar">
-        <nav class="tabs">
-          <button :class="{ on: tab === 'work' }" @click="tab = 'work'"><Icon name="code" :size="15" />Work</button>
-          <button v-if="ownMr" :class="{ on: tab === 'mr' }" @click="tab = 'mr'"><Icon name="pr" :size="15" />MR !{{ ownMr.iid }}<span v-if="ownMr.openThreads" class="count">{{ ownMr.openThreads }}</span><span v-if="isMrNewReply" class="count newreply" title="Someone replied in a thread you wrote in">new reply</span></button>
-          <button :class="{ on: tab === 'server' }" @click="tab = 'server'"><Icon name="server" :size="15" />Server<span v-if="server" class="dot" /></button>
-          <button :class="{ on: tab === 'ticket' }" @click="tab = 'ticket'"><Icon name="fileText" :size="15" />Ticket</button>
-        </nav>
         <span class="grow" />
         <span v-if="facts.length" class="facts">{{ facts.join('  ·  ') }}</span>
         <ContextChip v-if="session" :session="session" :mode="mode" />
@@ -669,6 +667,12 @@ onBeforeUnmount(() => {
         <MenuButton v-else label="Open in" icon="external" :items="openItems" />
         <MenuButton label="More actions" icon="more" is-icon title="More actions" :items="moreItems" />
       </div>
+      <nav class="tabs">
+        <button :class="{ on: tab === 'work' }" @click="tab = 'work'"><Icon name="code" :size="15" />Work</button>
+        <button v-if="ownMr" :class="{ on: tab === 'mr' }" @click="tab = 'mr'"><Icon name="pr" :size="15" />MR !{{ ownMr.iid }}<span v-if="ownMr.openThreads" class="count">{{ ownMr.openThreads }}</span><span v-if="isMrNewReply" class="count newreply" title="Someone replied in a thread you wrote in">new reply</span></button>
+        <button :class="{ on: tab === 'server' }" @click="tab = 'server'"><Icon name="server" :size="15" />Server<span v-if="server" class="dot" /></button>
+        <button :class="{ on: tab === 'ticket' }" @click="tab = 'ticket'"><Icon name="fileText" :size="15" />Ticket</button>
+      </nav>
       <div v-if="addressError" class="warn">{{ addressError }}</div>
       <div v-if="autonomyError" class="warn">{{ autonomyError }}</div>
       <template v-if="isReadyOpen && isMrMissing">
@@ -793,7 +797,7 @@ onBeforeUnmount(() => {
               <option v-for="s in olderSessions" :key="s.id" :value="s.id">{{ s.name ?? s.projectName }} · {{ ago(s.lastActive) }}{{ folderMark(s) }}</option>
             </select>
           </div>
-          <button v-if="tab === 'mr' || tab === 'work'" class="collapse" title="Minimize Claude" @click="toggleClaudeStrip">▸</button>
+          <button v-if="tab === 'mr' || tab === 'work'" class="collapse" title="Minimize Claude" aria-label="Minimize Claude" @click="toggleClaudeStrip"><Icon name="panelClose" :size="16" /></button>
         </div>
         <ClaudeTerminal
           v-for="s in openedSessions"
@@ -1035,12 +1039,16 @@ onBeforeUnmount(() => {
 .tabs {
   display: flex;
   gap: 4px;
-  align-self: stretch;
+  margin: 0 -16px;
+  padding: 0 16px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
 .tabs button {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  height: 38px;
   padding: 0 10px;
   font: 500 13px var(--font-ui);
   color: var(--text-4);
@@ -1309,18 +1317,23 @@ onBeforeUnmount(() => {
 }
 .collapse {
   flex: none;
-  width: 26px;
-  height: 26px;
-  font-size: 13px;
-  color: var(--text-4);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--text-3);
   background: none;
-  border: none;
+  border: 1px solid transparent;
   border-radius: 6px;
   cursor: pointer;
 }
+.collapse :deep(.icon) {
+  transform: scaleX(-1);
+}
 .collapse:hover {
   color: var(--text);
-  background: var(--bg-2);
+  background: var(--bg-3);
+  border-color: var(--line-3);
 }
 .muted.pad {
   padding: 24px;

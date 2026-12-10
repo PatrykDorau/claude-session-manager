@@ -1442,7 +1442,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="cv">
     <aside v-if="isSideCollapsed" class="mini">
-      <button v-if="isCollapsible" class="minimize" title="Minimize code" @click="emit('collapse')">◂</button>
+      <button v-if="isCollapsible" class="minimize" title="Minimize code" aria-label="Minimize code" @click="emit('collapse')"><Icon name="panelClose" :size="16" /></button>
       <button title="Show the navigator" @click="toggleSide"><Icon name="panelLeft" :size="16" /></button>
       <button :class="{ on: view === 'changes' }" :title="`Changed files (${changes.length})`" @click="showView('changes')">
         <Icon name="diff" :size="16" /><span v-if="changes.length" class="mbadge">{{ changes.length }}</span>
@@ -1455,7 +1455,7 @@ onBeforeUnmount(() => {
     </aside>
     <aside v-else class="side" :style="{ width: `${sideWidth}px` }">
       <div class="seg">
-        <button v-if="isCollapsible" class="refresh minimize" title="Minimize code" @click="emit('collapse')">◂</button>
+        <button v-if="isCollapsible" class="refresh minimize" title="Minimize code" aria-label="Minimize code" @click="emit('collapse')"><Icon name="panelClose" :size="16" /></button>
         <button :class="{ on: view === 'changes' }" title="Changed files" @click="view = 'changes'"><Icon name="diff" :size="14" /><span class="lbl">Changes</span><span class="n">{{ changes.length }}</span></button>
         <button :class="{ on: view === 'files' }" title="All files" @click="view = 'files'"><Icon name="folder" :size="14" /><span class="lbl">Files</span></button>
         <button :class="{ on: view === 'flow' }" :disabled="!flow.length" title="The process this ticket changes, step by step" @click="view = 'flow'"><Icon name="flow" :size="14" /><span class="lbl">Flow</span></button>
@@ -1815,6 +1815,21 @@ onBeforeUnmount(() => {
   flex: none;
   width: 28px;
   padding: 0;
+}
+.seg button.minimize,
+.mini button.minimize {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--text-3);
+  border: 1px solid var(--line-2);
+}
+.seg button.minimize:hover:not(:disabled),
+.mini button.minimize:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--bg-3);
+  border-color: var(--line-3);
 }
 .side {
   container-type: inline-size;

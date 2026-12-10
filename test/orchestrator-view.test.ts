@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { attentionCount, ticketPickRows, mrPickRows, stateLabel, liveLast, activityFeed, activityTone, choiceOf, autonomyOfChoice } from '../src/renderer/src/dashboard/orchestrator/orchestrator'
+import { attentionCount, ticketPickRows, mrPickRows, stateLabel, liveLast, activityFeed, activityTone, choiceOf, autonomyOfChoice, repoChoices } from '../src/renderer/src/dashboard/orchestrator/orchestrator'
 import type { MrRow } from '../src/renderer/src/types'
 import type { Job } from '../src/main/orchestrator/orchestrator'
 
@@ -31,6 +31,20 @@ describe('ticketPickRows', () => {
     )
     expect(rows.map((r) => r.isLive)).toEqual([false, true])
     expect(rows.map((r) => r.repo)).toEqual(['C:/repo', null])
+  })
+})
+
+describe('repoChoices', () => {
+  it('uses the resolved repo and falls back to the first root', () => {
+    const { repoFor } = repoChoices({
+      roots: [
+        { path: 'C:\\a', name: 'a' },
+        { path: 'C:\\b', name: 'b' }
+      ],
+      byTicket: { 'X-1': 'C:\\b' }
+    })
+    expect(repoFor('X-1')).toBe('C:\\b')
+    expect(repoFor('X-2')).toBe('C:\\a')
   })
 })
 

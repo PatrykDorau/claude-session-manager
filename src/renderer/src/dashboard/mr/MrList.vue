@@ -16,6 +16,8 @@ import ReleaseList from './ReleaseList.vue'
 import { mrListTarget, sessionWorkRows, WITH_SESSION_FLAG } from '../sessions/sessionwork'
 import type { TaskRow } from '../../taskview'
 import { isReplyUnseen, seenReplies } from './mrreplies'
+import { activeMrListView, mrListViewFlags, countActiveMrFilters, type MrListView } from './mrlistview'
+import { useEscapeClose } from '../ui/escape'
 
 const props = defineProps<{
   rows: MrRow[]
@@ -146,6 +148,36 @@ const resetGroup = (key: string): void => {
 }
 const toggleStar = (row: MrRow): void => window.api.setStarred(row.key, !isStarred(row))
 const toggleAllProjects = (): void => window.api.setAllProjects(!props.isAllProjects)
+const listView = computed(() =>
+  activeMrListView({ isMineMode: isMineMode.value, isWithSession: isWithSession.value, isReadyForTesting: isReadyForTesting.value })
+)
+const setListView = (next: MrListView): void => {
+  const flags = mrListViewFlags(next)
+  setMineMode(flags.isMineMode)
+  setWithSession(flags.isWithSession)
+  setReadyForTesting(flags.isReadyForTesting)
+}
+const activeFilterCount = computed(() =>
+  countActiveMrFilters({
+    isMineMode: isMineMode.value,
+    isUnreviewedOnly: isUnreviewedOnly.value,
+    isFewApprovalsOnly: isFewApprovalsOnly.value,
+    isTodayOnly: isTodayOnly.value
+  })
+)
+const openMenu = ref<'project' | 'filters' | null>(null)
+const isMenuOpen = computed(() => openMenu.value !== null)
+const closeMenu = (): void => {
+  openMenu.value = null
+}
+const toggleMenu = (next: 'project' | 'filters'): void => {
+  openMenu.value = openMenu.value === next ? null : next
+}
+const pickProject = (next: string): void => {
+  project.value = next
+  closeMenu()
+}
+useEscapeClose(isMenuOpen, closeMenu)
 const updatedAgo = (row: MrRow): string => {
   const at = Date.parse(row.updatedAt)
   return Number.isNaN(at) ? '' : ago(at)
@@ -158,31 +190,45 @@ const updatedAgo = (row: MrRow): string => {
       <Icon name="search" :size="14" />
       <input v-model="query" placeholder="Search title, !iid, branch, ticket" spellcheck="false" />
     </label>
-    <div class="filters">
-      <select v-model="project">
-        <option value="">All projects</option>
-        <option v-for="p in projects" :key="p" :value="p">{{ p }}</option>
-      </select>
-      <select v-model="author">
-        <option value="">All authors</option>
-        <option v-for="a in authors" :key="a" :value="a">{{ a }}</option>
-      </select>
-    </div>
     <div class="modes">
-      <button :class="{ on: !isMineMode }" @click="setMineMode(false)">To review</button>
-      <button :class="{ on: isMineMode }" :disabled="!myName" :title="myName ? '' : 'Your GitLab name is not known yet'" @click="setMineMode(true)">
+      <button :class="{ on: listView === 'review' }" @click="setListView('review')">To review</button>
+      <button :class="{ on: listView === 'mine' }" :disabled="!myName" :title="myName ? '' : 'Your GitLab name is not known yet'" @click="setListView('mine')">
         Mine<span v-if="mineCount" class="mcount">{{ mineCount }}</span><i v-if="mineToAddress" class="attn" :title="`${mineToAddress} with threads to address`" />
       </button>
+      <button :class="{ on: listView === 'with-session' }" title="One list of tickets, your merge requests and other people's merge requests that have a running Claude session" @click="setListView('with-session')">Sessions</button>
+      <button :class="{ on: listView === 'ready' }" title="Your merged tickets waiting for internal release: pipeline, deploys and test cases, then moving them to Internal testing with the test cases as a comment" @click="setListView('ready')">To test</button>
     </div>
     <div class="filters">
-      <label v-if="!isMineMode"><input v-model="isUnreviewedOnly" type="checkbox" />Not reviewed</label>
-      <label title="Only merge requests with fewer than 2 approvals (yours included)"><input :checked="isFewApprovalsOnly" type="checkbox" @change="setFewApprovalsOnly(($event.target as HTMLInputElement).checked)" />&lt; 2 approvals</label>
-      <label title="Only merge requests with a Claude session active since midnight"><input :checked="isTodayOnly" type="checkbox" @change="setTodayOnly(($event.target as HTMLInputElement).checked)" />Today</label>
-      <label title="Sort by session status: needs you, working, idle, then merge requests without a session"><input :checked="isStatusSort" type="checkbox" @change="setStatusSort(($event.target as HTMLInputElement).checked)" />By status</label>
-      <label title="One list of tickets, your merge requests and other people's merge requests that have a running Claude session"><input :checked="isWithSession" type="checkbox" @change="setWithSession(($event.target as HTMLInputElement).checked)" />With session</label>
-      <label title="Your merged tickets waiting for internal release: pipeline, deploys and test cases, then moving them to Internal testing with the test cases as a comment"><input :checked="isReadyForTesting" type="checkbox" @change="setReadyForTesting(($event.target as HTMLInputElement).checked)" />Ready for testing</label>
-      <button class="toggle" :class="{ on: isAllProjects }" @click="toggleAllProjects">
-        {{ isAllProjects ? 'My projects' : 'All projects' }}
+      <span class="menuwrap">
+        <button class="drop" :class="{ on: openMenu === 'project' || !!project }" @click="toggleMenu('project')">
+          <span class="droptext">{{ project || 'Project' }}</span><Icon name="chevronDown" :size="13" />
+        </button>
+        <div v-if="openMenu === 'project'" class="scrim" @click="closeMenu" />
+        <div v-if="openMenu === 'project'" class="popover">
+          <label class="opt" title="Off: only the projects chosen in Settings. On: merge requests from all projects.">
+            <input :checked="isAllProjects" type="checkbox" @change="toggleAllProjects" />Show all projects
+          </label>
+          <button class="opt" :class="{ on: !project }" @click="pickProject('')">Any project</button>
+          <button v-for="p in projects" :key="p" class="opt" :class="{ on: project === p }" @click="pickProject(p)">{{ p }}</button>
+        </div>
+      </span>
+      <select v-model="author" aria-label="Author">
+        <option value="">Author: any</option>
+        <option v-for="a in authors" :key="a" :value="a">{{ a }}</option>
+      </select>
+      <span class="menuwrap">
+        <button class="drop" :class="{ on: openMenu === 'filters' || activeFilterCount > 0 }" @click="toggleMenu('filters')">
+          <span class="droptext">Filters<template v-if="activeFilterCount"> ({{ activeFilterCount }})</template></span><Icon name="chevronDown" :size="13" />
+        </button>
+        <div v-if="openMenu === 'filters'" class="scrim" @click="closeMenu" />
+        <div v-if="openMenu === 'filters'" class="popover">
+          <label v-if="!isMineMode" class="opt"><input v-model="isUnreviewedOnly" type="checkbox" />Not reviewed</label>
+          <label class="opt" title="Only merge requests with fewer than 2 approvals (yours included)"><input :checked="isFewApprovalsOnly" type="checkbox" @change="setFewApprovalsOnly(($event.target as HTMLInputElement).checked)" />&lt; 2 approvals</label>
+          <label class="opt" title="Only merge requests with a Claude session active since midnight"><input :checked="isTodayOnly" type="checkbox" @change="setTodayOnly(($event.target as HTMLInputElement).checked)" />Today</label>
+        </div>
+      </span>
+      <button class="toggle" :class="{ on: isStatusSort }" title="Sort by session status: needs you, working, idle, then merge requests without a session" @click="setStatusSort(!isStatusSort)">
+        {{ isStatusSort ? 'Sort: status' : 'Sort: default' }}
       </button>
     </div>
     <ReleaseList v-if="isReadyForTesting" :rows="tasks ?? []" @select="emit('open-ticket', $event)" />
@@ -213,6 +259,7 @@ const updatedAgo = (row: MrRow): string => {
           'needs-input': isWaiting(r),
           'mark-merged': mrMark(r) === 'merged',
           'mark-approved': mrMark(r) === 'approved',
+          'mark-closed': mrMark(r) === 'closed',
           'drop-before': order.dropTarget.value?.key === r.key && !order.dropTarget.value.isAfter,
           'drop-after': order.dropTarget.value?.key === r.key && order.dropTarget.value.isAfter
         }"
@@ -233,7 +280,8 @@ const updatedAgo = (row: MrRow): string => {
           <PriorityIcon :name="r.priority" />
           <span class="proj" :style="{ color: projectColor(r.projectName), background: `${projectColor(r.projectName)}1f` }">{{ r.projectName }}</span>
           <span class="iid">!{{ r.iid }}</span>
-          <span v-if="mrMark(r) === 'merged'" class="mark merged" title="This merge request is already merged"><Icon name="pr" :size="13" /></span>
+          <span v-if="mrMark(r) === 'closed'" class="closedtag" title="This merge request is closed">closed</span>
+          <span v-else-if="mrMark(r) === 'merged'" class="mark merged" title="This merge request is already merged"><Icon name="pr" :size="13" /></span>
           <span v-else-if="mrMark(r) === 'approved'" class="mark approved" title="You approved this merge request"><Icon name="check" :size="13" /></span>
           <span v-if="isWaiting(r)" class="live needs" title="Claude is waiting for your answer"><i />needs you</span>
           <span v-else-if="isLive(r)" class="live" title="A Claude session for this merge request is running"><i /></span>
@@ -313,43 +361,86 @@ select:focus {
   font-size: 12px;
   color: var(--text-3);
 }
-.filters label {
+.menuwrap {
   position: relative;
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+}
+.drop {
+  flex: 1;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
-  height: 24px;
-  padding: 0 10px;
-  white-space: nowrap;
-  background: var(--bg-2);
-  border: 1px solid var(--line-2);
-  border-radius: 12px;
-  cursor: pointer;
-  user-select: none;
-}
-.filters label:hover {
+  justify-content: space-between;
+  gap: 4px;
+  height: 28px;
+  padding: 0 6px 0 8px;
+  font: 12px var(--font-ui);
   color: var(--text-2);
   background: var(--bg-3);
+  border: 1px solid var(--line-2);
+  border-radius: 7px;
+  cursor: pointer;
+}
+.drop:hover,
+.drop.on {
+  color: var(--text);
   border-color: var(--line-3);
 }
-.filters label:has(input:checked) {
-  color: var(--accent);
-  background: var(--accent-soft);
+.drop.on {
   border-color: var(--accent);
 }
-.filters label:has(input:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+.droptext {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.filters input[type='checkbox'] {
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 29;
+}
+.popover {
   position: absolute;
-  width: 0;
-  height: 0;
-  margin: 0;
-  opacity: 0;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 30;
+  min-width: 200px;
+  max-height: 320px;
+  padding: 4px;
+  overflow-y: auto;
+  background: var(--bg-2);
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+.opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  font: 12.5px var(--font-ui);
+  color: var(--text-2);
+  text-align: left;
+  white-space: nowrap;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.opt:hover {
+  color: var(--text);
+  background: var(--bg-4);
+}
+.opt.on {
+  color: var(--accent);
 }
 .toggle {
   margin-left: auto;
-  height: 24px;
+  height: 28px;
   padding: 0 8px;
   font: 12px var(--font-ui);
   color: var(--text-3);
@@ -407,6 +498,7 @@ select:focus {
   justify-content: center;
   gap: 6px;
   height: 26px;
+  white-space: nowrap;
   font: 500 12.5px var(--font-ui);
   color: var(--text-4);
   background: none;
@@ -641,6 +733,13 @@ select:focus {
 }
 .tile.mark-approved {
   border-color: #3dd68c;
+}
+.tile.mark-closed {
+  border-color: var(--danger);
+}
+.closedtag {
+  font-size: 11px;
+  color: var(--danger);
 }
 .mark {
   display: inline-flex;

@@ -144,6 +144,17 @@ export interface QuickAction {
   stages?: Stage[]
 }
 
+export interface ProjectRule {
+  prefix: string
+  tag: string | null
+}
+
+export interface Project {
+  name: string
+  path: string
+  rules: ProjectRule[]
+}
+
 export interface MrItem {
   key: string
   projectId: number

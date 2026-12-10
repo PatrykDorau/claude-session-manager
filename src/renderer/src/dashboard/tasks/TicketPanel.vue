@@ -56,6 +56,41 @@ watch(() => props.status, load)
 
 <template>
   <div class="tp">
+    <aside class="side">
+      <div class="field">
+        <span>Status</span>
+        <StatusMenu :ticket-key="ticketKey" :status="status" :color="isFromJira ? lane.color : '#737373'" :is-from-jira="isFromJira" />
+      </div>
+      <template v-if="detail">
+        <div class="field">
+          <span>Reporter</span>
+          <b v-if="detail.reporter" class="person"><i>{{ initials(detail.reporter) }}</i>{{ detail.reporter }}</b>
+        </div>
+        <div class="field">
+          <span>Assignee</span>
+          <b v-if="detail.assignee" class="person"><i>{{ initials(detail.assignee) }}</i>{{ detail.assignee }}</b>
+          <b v-else class="dim">Unassigned</b>
+        </div>
+        <div class="field"><span>Type</span><b>{{ detail.type }}</b></div>
+        <div class="field"><span>Priority</span><b>{{ detail.priority }}</b></div>
+        <div v-if="detail.labels.length" class="field">
+          <span>Labels</span>
+          <div class="chips"><em v-for="l in detail.labels" :key="l">{{ l }}</em></div>
+        </div>
+        <div v-if="detail.fixVersions.length" class="field">
+          <span>Fix versions</span><b>{{ detail.fixVersions.join(', ') }}</b>
+        </div>
+        <div class="field"><span>Created</span><b class="dim">{{ dateOf(detail.created) }}</b></div>
+        <div class="field"><span>Updated</span><b class="dim">{{ dateOf(detail.updated) }}</b></div>
+      </template>
+      <div class="actions">
+        <button class="btn" @click="emit('testCases')">Test cases to Jira</button>
+        <button class="btn" :disabled="!mrUrl" :title="mrUrl ?? 'No merge request for this ticket yet'" @click="openMr">
+          Open merge request
+        </button>
+        <button class="btn" @click="openJira">Open in Jira</button>
+      </div>
+    </aside>
     <div class="main">
       <p v-if="detail === undefined" class="muted">Loading the ticket from Jira…</p>
       <p v-else-if="detail === null" class="muted">Could not load the ticket. Check the Jira token in Settings.</p>
@@ -108,42 +143,6 @@ watch(() => props.status, load)
         </div>
       </template>
     </div>
-
-    <aside class="side">
-      <div class="field">
-        <span>Status</span>
-        <StatusMenu :ticket-key="ticketKey" :status="status" :color="isFromJira ? lane.color : '#737373'" :is-from-jira="isFromJira" />
-      </div>
-      <template v-if="detail">
-        <div class="field">
-          <span>Reporter</span>
-          <b v-if="detail.reporter" class="person"><i>{{ initials(detail.reporter) }}</i>{{ detail.reporter }}</b>
-        </div>
-        <div class="field">
-          <span>Assignee</span>
-          <b v-if="detail.assignee" class="person"><i>{{ initials(detail.assignee) }}</i>{{ detail.assignee }}</b>
-          <b v-else class="dim">Unassigned</b>
-        </div>
-        <div class="field"><span>Type</span><b>{{ detail.type }}</b></div>
-        <div class="field"><span>Priority</span><b>{{ detail.priority }}</b></div>
-        <div v-if="detail.labels.length" class="field">
-          <span>Labels</span>
-          <div class="chips"><em v-for="l in detail.labels" :key="l">{{ l }}</em></div>
-        </div>
-        <div v-if="detail.fixVersions.length" class="field">
-          <span>Fix versions</span><b>{{ detail.fixVersions.join(', ') }}</b>
-        </div>
-        <div class="field"><span>Created</span><b class="dim">{{ dateOf(detail.created) }}</b></div>
-        <div class="field"><span>Updated</span><b class="dim">{{ dateOf(detail.updated) }}</b></div>
-      </template>
-      <div class="actions">
-        <button class="btn" @click="emit('testCases')">Test cases to Jira</button>
-        <button class="btn" :disabled="!mrUrl" :title="mrUrl ?? 'No merge request for this ticket yet'" @click="openMr">
-          Open merge request
-        </button>
-        <button class="btn" @click="openJira">Open in Jira</button>
-      </div>
-    </aside>
   </div>
 </template>
 
@@ -152,6 +151,7 @@ watch(() => props.status, load)
   flex: 1;
   min-height: 0;
   display: flex;
+  flex-direction: column;
   overflow: hidden;
 }
 .main {
@@ -299,18 +299,18 @@ textarea:focus {
   margin-top: 10px;
 }
 .side {
-  width: 290px;
   flex: none;
-  overflow-y: auto;
-  padding: 18px 18px 30px;
-  border-left: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 22px;
+  padding: 14px 28px;
+  border-bottom: 1px solid var(--line);
 }
 .field {
-  display: grid;
-  grid-template-columns: 90px 1fr;
+  display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 12px;
   font-size: 12px;
 }
 .field > span {
@@ -348,9 +348,9 @@ textarea:focus {
 }
 .actions {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   gap: 6px;
-  margin-top: 20px;
+  margin-left: auto;
 }
 .btn {
   padding: 6px 12px;

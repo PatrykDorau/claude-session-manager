@@ -39,13 +39,9 @@ export interface RepoChoices {
   repoFor: (key: string) => string | null
 }
 
-export const repoChoices = (repos: { roots: { path: string; name: string }[]; byPrefix: Record<string, string> }): RepoChoices => {
-  const toKey = (p: string): string => p.toLowerCase().replace(/\\/g, '/').replace(/\/+$/, '')
-  const extra = [...new Set(Object.values(repos.byPrefix))]
-    .filter((p) => !repos.roots.some((r) => toKey(r.path) === toKey(p)))
-    .map((p) => ({ path: p, name: p.split(/[\\/]/).filter(Boolean).pop() ?? p }))
-  const roots = [...repos.roots, ...extra]
-  const repoFor = (key: string): string | null => repos.byPrefix[key.split('-')[0].toUpperCase()] ?? roots[0]?.path ?? null
+export const repoChoices = (repos: { roots: { path: string; name: string }[]; byTicket: Record<string, string> }): RepoChoices => {
+  const roots = repos.roots
+  const repoFor = (key: string): string | null => repos.byTicket[key] ?? roots[0]?.path ?? null
   return { roots, repoFor }
 }
 

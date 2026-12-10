@@ -23,7 +23,7 @@ const expand = (): void => emit('expand')
   box-sizing: border-box;
   writing-mode: vertical-rl;
   font: 500 12px var(--font-ui);
-  color: var(--text-4);
+  color: var(--text-3);
   background: var(--bg-editor);
   border: none;
   border-left: 1px solid var(--line);
@@ -39,6 +39,7 @@ const expand = (): void => emit('expand')
 }
 .arrow {
   flex: none;
+  font-size: 16px;
 }
 i {
   flex: none;

@@ -5,15 +5,7 @@ const emit = defineEmits<{ close: []; started: [sessionId: string] }>()
 
 const repos = window.api.getTaskRepos()
 const toKey = (p: string): string => p.toLowerCase().replace(/\\/g, '/').replace(/\/+$/, '')
-const isUnlisted = (p: string): boolean => !repos.roots.some((r) => toKey(r.path) === toKey(p))
-const toRoot = (p: string): { path: string; name: string } => ({
-  path: p,
-  name: p.split(/[\\/]/).filter(Boolean).pop() ?? p
-})
-const roots = ref([
-  ...repos.roots,
-  ...[...new Set(Object.values(repos.byPrefix))].filter(isUnlisted).map(toRoot)
-])
+const roots = ref(repos.roots)
 const folder = ref(roots.value[0]?.path ?? '')
 const name = ref('')
 const prompt = ref('')

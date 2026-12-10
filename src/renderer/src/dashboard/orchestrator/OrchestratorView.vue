@@ -7,8 +7,7 @@ import {
   onMounted,
   onBeforeUnmount,
   onActivated,
-  onDeactivated,
-  type ComponentPublicInstance
+  onDeactivated
 } from 'vue'
 import type { JiraTicket, MrRow, Session } from '../../types'
 import { LOG_LIMIT, jobId, type Autonomy, type AutonomyChoice, type Job, type OrchestratorState } from '../../../../main/orchestrator/orchestrator'
@@ -21,14 +20,11 @@ import {
   clearLayouts,
   crCandidates,
   followLayout,
-  groupSections,
   identityOf,
   isNewActivity,
   isRecentSession,
   markSeen,
-  newNotesCount,
   panelShortcut,
-  parsePins,
   pruneAcknowledged,
   readCellLooks,
   readColumns,
@@ -38,7 +34,6 @@ import {
   resolveSession,
   trackWaitingSince,
   trackWorkingSince,
-  orderBySince,
   writeCellLooks,
   writeColumns,
   writeIdentities,
@@ -51,11 +46,11 @@ import {
   type SectionKey,
   type SeenMr
 } from '../panel/commandpanel'
-import { groupByStatus, isDoneStatus, lastClosedSession, matchesQuery,mrOfSession, needsYou, panelSessions, pinStarted, pinnedSessions, readPins, resolvePins, startableRows, togglePin, writePins } from '../panel/commandpanel'
+import { groupByStatus, isDoneStatus, lastClosedSession, matchesQuery,mrOfSession, needsYou, panelSessions, pinStarted, pinnedSessions, readPins, resolvePins, sectionOf, startableRows, togglePin, writePins } from '../panel/commandpanel'
+import { STATUS_PILL, stableOrder } from '../panel/stableorder'
+import { moveKey, readOrder, writeOrder } from '../ui/order'
 import {
-  ZONE_KEYS,
   groupByTicket,
-  holdZones,
   isTurnUnseen,
   markSeen as markTurnSeen,
   pickTab,
@@ -64,7 +59,6 @@ import {
   trackTurnEndedAt,
   writeSeenAt,
   zoneOf,
-  zoneOfGroup,
   type LiveGroup,
   type ZoneKey
 } from '../panel/livezones'
@@ -83,7 +77,6 @@ import AutonomyMenu from './AutonomyMenu.vue'
 import Icon from '../ui/Icon.vue'
 import TaskTile from '../panel/TaskTile.vue'
 import SessionSearch from '../sessions/SessionSearch.vue'
-import type { IconName } from '../ui/icons'
 
 const props = defineProps<{ tickets: JiraTicket[]; mrs: MrRow[]; myName: string | null; sessions: Session[] }>()
 const emit = defineEmits<{
@@ -194,47 +187,48 @@ const isNewCr = (s: Session): boolean => {
   return !!mr && isNewActivity(mr, seen.value, props.myName)
 }
 
-const SECTION_META: Record<SectionKey, { label: string; icon: IconName }> = {
-  working: { label: 'Working now', icon: 'refresh' },
-  'needs-input': { label: 'Needs your input', icon: 'bell' },
-  'turn-done': { label: 'Turn finished — check output', icon: 'check' },
-  'new-cr': { label: 'New CR or MR changes', icon: 'message' },
-  idle: { label: 'Idle', icon: 'terminal' }
+const LIVE_ORDER_KEY = 'orch.live.order'
+const savedOrder = ref<string[]>(readOrder(LIVE_ORDER_KEY) ?? [])
+const sectionKeyOf = (s: Session): SectionKey => sectionOf(s, mrOf(s), seen.value, props.myName)
+const idOfSession = (s: Session): string => s.id
+const liveIds = computed(() => stableOrder(live.value.map(idOfSession), savedOrder.value))
+const orderedSessions = (): Session[] => {
+  const toEntry = (s: Session): [string, Session] => [s.id, s]
+  const byId = new Map(live.value.map(toEntry))
+  const sessionOfId = (id: string): Session | undefined => byId.get(id)
+  const isFound = (s: Session | undefined): s is Session => !!s
+  return liveIds.value.map(sessionOfId).filter(isFound)
 }
-const COLLAPSED_KEY = 'orch.sections.collapsed'
-const readCollapsedSections = (): Set<string> => {
-  try {
-    return new Set(parsePins(localStorage.getItem(COLLAPSED_KEY) ?? '[]'))
-  } catch {
-    return new Set()
-  }
+const ordered = computed(orderedSessions)
+const saveLiveOrder = (next: string[]): void => {
+  savedOrder.value = next
+  writeOrder(LIVE_ORDER_KEY, next)
 }
-const collapsedSections = ref<Set<string>>(readCollapsedSections())
-const toggleSection = (key: SectionKey): void => {
-  const next = new Set(collapsedSections.value)
-  if (!next.delete(key)) next.add(key)
-  collapsedSections.value = next
-  try {
-    localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]))
-  } catch {
-    return
-  }
+const persistLiveOrder = (): void => {
+  if (live.value.length && liveIds.value.join() !== savedOrder.value.join()) saveLiveOrder(liveIds.value)
 }
-const isFilledGroup = (g: { sessions: Session[] }): boolean => g.sessions.length > 0
-const steadyOrder = (g: { key: SectionKey; sessions: Session[] }): { key: SectionKey; sessions: Session[] } => {
-  if (g.key === 'working') return { ...g, sessions: orderBySince(g.sessions, workingSince.value) }
-  if (g.key === 'needs-input') return { ...g, sessions: orderBySince(g.sessions, waitingSince.value) }
-  return g
+watch(liveIds, persistLiveOrder, { immediate: true })
+const draggingId = ref<string | null>(null)
+const dropTarget = ref<{ id: string; isAfter: boolean } | null>(null)
+const onSideDragStart = (e: DragEvent, id: string): void => {
+  draggingId.value = id
+  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
 }
-const groupLive = (): { key: SectionKey; sessions: Session[] }[] =>
-  groupSections(live.value, mrOf, seen.value, props.myName).filter(isFilledGroup).map(steadyOrder)
-const sections = computed(groupLive)
-const newNotesOf = (sessions: Session[]): number => {
-  const addNotes = (sum: number, s: Session): number => {
-    const mr = mrOf(s)
-    return sum + (mr ? newNotesCount(mr, seen.value) : 0)
-  }
-  return sessions.reduce(addNotes, 0)
+const onSideDragOver = (e: DragEvent, id: string): void => {
+  if (!draggingId.value) return
+  e.preventDefault()
+  const box = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  dropTarget.value = { id, isAfter: e.clientY > box.top + box.height / 2 }
+}
+const onSideDragEnd = (): void => {
+  draggingId.value = null
+  dropTarget.value = null
+}
+const onSideDrop = (): void => {
+  const from = draggingId.value
+  const target = dropTarget.value
+  if (from && target) saveLiveOrder(moveKey(liveIds.value, from, target.id, target.isAfter))
+  onSideDragEnd()
 }
 
 const now = ref(Date.now())
@@ -501,8 +495,7 @@ const isSideCollapsed = ref(readFlag(SIDE_COLLAPSED_KEY))
 const refitGrids = async (): Promise<void> => {
   await nextTick()
   pinnedGrid.value?.refit()
-  const refitZone = (zoneGrid: InstanceType<typeof PanelGrid>): void => zoneGrid.refit()
-  zoneGrids.forEach(refitZone)
+  liveGrid.value?.refit()
 }
 const toggleSide = (): void => {
   isSideCollapsed.value = !isSideCollapsed.value
@@ -518,13 +511,7 @@ const isRecentNow = (s: Session): boolean => isRecentSession(s, now.value)
 const filterLive = (): Session[] => (isLiveRecent.value ? live.value.filter(isRecentNow) : live.value)
 const liveShown = computed(filterLive)
 
-const ZONE_META: Record<ZoneKey, { label: string; icon: IconName }> = {
-  'needs-me': { label: 'Needs me', icon: 'bell' },
-  working: { label: 'Working', icon: 'play' },
-  seen: { label: 'Seen', icon: 'check' },
-  idle: { label: 'Idle', icon: 'moon' }
-}
-const zoneLayoutOf = (key: ZoneKey): LayoutKey => (isLiveRecent.value ? `zone-recent.${key}` : `zone.${key}`)
+const liveLayout = computed<LayoutKey>(() => (isLiveRecent.value ? 'live-recent' : 'live'))
 const zoneOfSession = (s: Session): ZoneKey => zoneOf(s, isUnseenTurn(s), isNewCr(s))
 const groupLiveShown = (): LiveGroup[] => groupByTicket(liveShown.value)
 const liveGroups = computed(groupLiveShown)
@@ -554,7 +541,7 @@ const selectedTabs = ref<Record<string, string>>(readLiveTabs())
 const focusSelectedTab = async (s: Session): Promise<void> => {
   await nextTick()
   const group = groupBySession.value.get(s.id)
-  const isFocused = !!group && !!zoneGrids.get(shownZoneOf(group))?.focusTile(group.id)
+  const isFocused = !!group && !!liveGrid.value?.focusTile(group.id)
   if (!isFocused && engagedId.value === s.id && activeId.value !== s.id) engagedId.value = null
 }
 const selectTab = (s: Session): void => {
@@ -577,68 +564,16 @@ const selectedOf = (g: LiveGroup): Session => {
   return pickTab(g, selectedTabs.value[g.id] ?? engagedInGroup, zoneOfSession)
 }
 
-const zoneOfLiveGroup = (g: LiveGroup): ZoneKey => zoneOfGroup(g.sessions.map(zoneOfSession))
-const freshZones = (): Record<string, ZoneKey> => {
-  const entryOf = (g: LiveGroup): [string, ZoneKey] => [g.id, zoneOfLiveGroup(g)]
-  return Object.fromEntries(liveGroups.value.map(entryOf))
-}
-const liveZonesNow = computed(freshZones)
-const heldGroupId = (): string | null =>
-  engagedId.value ? (groupBySession.value.get(engagedId.value)?.id ?? null) : null
-const groupZones = ref<Record<string, ZoneKey>>({})
-const updateGroupZones = (): void => {
-  const next = holdZones(groupZones.value, liveZonesNow.value, heldGroupId())
-  if (JSON.stringify(next) !== JSON.stringify(groupZones.value)) groupZones.value = next
-}
-watch([liveZonesNow, heldGroupId], updateGroupZones, { immediate: true, flush: 'pre' })
-const shownZoneOf = (g: LiveGroup): ZoneKey => groupZones.value[g.id] ?? zoneOfLiveGroup(g)
-
-const ZONES_COLLAPSED_KEY = 'orch.zones.collapsed'
-const isZoneKey = (key: string): key is ZoneKey => (ZONE_KEYS as string[]).includes(key)
-const readCollapsedZones = (): Set<ZoneKey> => {
-  try {
-    const stored = localStorage.getItem(ZONES_COLLAPSED_KEY)
-    return new Set(stored === null ? ['idle'] : parsePins(stored).filter(isZoneKey))
-  } catch {
-    return new Set(['idle'])
-  }
-}
-const collapsedZones = ref<Set<ZoneKey>>(readCollapsedZones())
-const toggleZone = (key: ZoneKey): void => {
-  const next = new Set(collapsedZones.value)
-  if (!next.delete(key)) next.add(key)
-  collapsedZones.value = next
-  try {
-    localStorage.setItem(ZONES_COLLAPSED_KEY, JSON.stringify([...next]))
-  } catch {
-    return
-  }
-}
-const groupZonesForView = (): { key: ZoneKey; tiles: Session[]; count: number }[] => {
-  const zoneEntryOf = (key: ZoneKey): { key: ZoneKey; tiles: Session[]; count: number } => {
-    const isInZone = (g: LiveGroup): boolean => shownZoneOf(g) === key
-    const groups = liveGroups.value.filter(isInZone)
-    const addSessions = (sum: number, g: LiveGroup): number => sum + g.sessions.length
-    return { key, tiles: groups.map(selectedOf), count: groups.reduce(addSessions, 0) }
-  }
-  const isFilledZone = (z: { tiles: Session[] }): boolean => z.tiles.length > 0
-  return ZONE_KEYS.map(zoneEntryOf).filter(isFilledZone)
-}
-const liveZones = computed(groupZonesForView)
 const listLiveTiles = (): Session[] => {
-  const isExpanded = (z: { key: ZoneKey }): boolean => !collapsedZones.value.has(z.key)
-  const tilesOfZone = (z: { tiles: Session[] }): Session[] => z.tiles
-  return liveZones.value.filter(isExpanded).flatMap(tilesOfZone)
+  const toRank = (id: string, i: number): [string, number] => [id, i]
+  const rankById = new Map(liveIds.value.map(toRank))
+  const rankOfSession = (s: Session): number => rankById.get(s.id) ?? Number.MAX_SAFE_INTEGER
+  const rankOfGroup = (g: LiveGroup): number => Math.min(...g.sessions.map(rankOfSession))
+  const byRank = (a: LiveGroup, b: LiveGroup): number => rankOfGroup(a) - rankOfGroup(b)
+  return [...liveGroups.value].sort(byRank).map(selectedOf)
 }
 const liveTiles = computed(listLiveTiles)
-const zoneGrids = new Map<ZoneKey, InstanceType<typeof PanelGrid>>()
-const bindZoneGrid = (key: ZoneKey): ((el: Element | ComponentPublicInstance | null) => void) => {
-  const setZoneGrid = (el: Element | ComponentPublicInstance | null): void => {
-    if (el) zoneGrids.set(key, el as unknown as InstanceType<typeof PanelGrid>)
-    else zoneGrids.delete(key)
-  }
-  return setZoneGrid
-}
+const liveGrid = ref<InstanceType<typeof PanelGrid> | null>(null)
 
 const hiddenLiveIds = (): string[] => {
   const idOf = (s: Session): string => s.id
@@ -674,12 +609,6 @@ const closeSearch = (): void => {
 const toggleSearch = (): void => {
   isSearchOpen.value = !isSearchOpen.value && !isSearchBlocked()
 }
-const expandSectionOf = (id: string): void => {
-  const isPicked = (s: Session): boolean => s.id === id
-  const hasSession = (g: { sessions: Session[] }): boolean => g.sessions.some(isPicked)
-  const key = sections.value.find(hasSession)?.key
-  if (key && collapsedSections.value.has(key)) toggleSection(key)
-}
 const revealSession = (id: string): void => {
   const row = sideEl.value?.querySelector(`[data-session-id="${CSS.escape(id)}"]`)
   row?.scrollIntoView({ block: 'nearest' })
@@ -687,7 +616,7 @@ const revealSession = (id: string): void => {
   const isFocused =
     view.value === 'pinned'
       ? !!pinnedGrid.value?.reveal(id)
-      : !!group && !!zoneGrids.get(shownZoneOf(group))?.reveal(group.id)
+      : !!group && !!liveGrid.value?.reveal(group.id)
   if (isFocused) engagedId.value = id
 }
 const prepareLiveReveal = async (id: string): Promise<void> => {
@@ -696,15 +625,10 @@ const prepareLiveReveal = async (id: string): Promise<void> => {
   const picked = liveShown.value.find(isPicked)
   if (picked) selectTab(picked)
   await nextTick()
-  const group = groupBySession.value.get(id)
-  const zone = group ? shownZoneOf(group) : null
-  if (zone && collapsedZones.value.has(zone)) toggleZone(zone)
-  await nextTick()
 }
 const pickSearch = async (id: string): Promise<void> => {
   closeSearch()
   view.value = gridIds.value.has(id) ? 'pinned' : 'live'
-  expandSectionOf(id)
   if (view.value === 'live') await prepareLiveReveal(id)
   else await nextTick()
   const revealPicked = (): void => revealSession(id)
@@ -815,87 +739,89 @@ onBeforeUnmount(leavePanel)
       <aside v-if="!isFullScreen && !isSideCollapsed" ref="sideEl" class="side">
         <p v-if="notice" class="note warn">{{ notice }}</p>
         <p v-if="!live.length" class="note">No live sessions.</p>
-        <template v-for="g in sections" :key="g.key">
-          <h3 class="section" :class="g.key" @click="toggleSection(g.key)">
-            <span class="fold-mark">{{ collapsedSections.has(g.key) ? '▸' : '▾' }}</span>
-            <span v-if="g.key === 'working'" class="pulse" />
-            <Icon :name="SECTION_META[g.key].icon" :size="12" />
-            {{ SECTION_META[g.key].label }}
-            <span class="count">{{ g.sessions.length }}</span>
-            <span v-if="g.key === 'new-cr' && newNotesOf(g.sessions)" class="count"
-              >+{{ newNotesOf(g.sessions) }} notes</span
-            >
-          </h3>
-          <template v-if="!collapsedSections.has(g.key)">
-            <TaskTile
-              v-for="s in g.sessions"
-              :key="s.id"
-              :data-session-id="s.id"
-              class="ident"
-              :class="[`in-${g.key}`, { asks: needsYou(s), pinned: gridIds.has(s.id), 'is-seen': g.key === 'turn-done' && !isUnseenTurn(s), 'is-pickable': view === 'live' }]"
-              :style="{ '--id-color': identityFor(s).color }"
-              :ticket-key="labelOf(s)"
-              :summary="titleOf(s)"
-              :priority="ticketOf(s)?.priority ?? null"
-              :mr="mrOf(s)"
-              :session="s"
-              :identity="identityFor(s)"
-              :is-pinned="gridIds.has(s.id)"
-              mr-title="Open the task"
-              @open-mr="openTask(s)"
-              @click="pickSide(s, $event)"
-            >
-              <template #ticket-key>
-                <button class="key" :title="`Open ${labelOf(s)}`" @click="openTask(s)">
-                  {{ labelOf(s) }}
-                </button>
-              </template>
-              <template #marks>
-                <span v-if="isNewCr(s)" class="chip cr">new CR</span>
-                <span v-if="g.key === 'working'" class="elapsed" title="Working for">{{
-                  elapsedOf(s)
-                }}</span>
-              </template>
-              <template #chips>
-              <div v-if="reviewOf(s) || jiraStatusOf(s) || s.contextTokens" class="chips">
-                <span v-if="reviewOf(s)" class="chip kind">review</span>
-                <span v-if="reviewOf(s)" class="chip">{{ reviewOf(s)?.projectName }}</span>
-                <span v-if="reviewOf(s)?.author" class="chip dim">{{ reviewOf(s)?.author }}</span>
-                <span v-if="jiraStatusOf(s)" class="chip status">{{ jiraStatusOf(s) }}</span>
-                <span v-if="s.contextTokens" class="chip dim" title="Context"
-                  >{{ Math.round(s.contextTokens / 1000) }}k</span
-                >
-              </div>
-              </template>
-              <template #actions>
-              <div class="actions">
-                <button
-                  class="act"
-                  :class="{ on: gridIds.has(s.id) }"
-                  :title="gridIds.has(s.id) ? 'Unpin from the grid' : 'Pin to the grid'"
-                  @click="gridIds.has(s.id) ? unpin(s.id) : pin(s)"
-                >
-                  <Icon name="dashboard" :size="12" />{{ gridIds.has(s.id) ? 'Pinned' : 'Pin' }}
-                </button>
-                <AutonomyMenu
-                  is-compact
-                  :value="choiceOf(jobOf(s))"
-                  :is-disabled="!jobOf(s) && !s.ticket"
-                  disabled-hint="Only a session with a ticket can be orchestrated"
-                  @change="(a) => setAutonomy(s, a)"
-                />
-                <span class="grow" />
-                <button class="act" title="Put the session to sleep" @click="sleepNow(s)">
-                  <Icon name="moon" :size="12" />
-                </button>
-                <button class="act danger" title="Stop the session" @click="stop(s)">
-                  <Icon name="stop" :size="12" />
-                </button>
-              </div>
-              </template>
-            </TaskTile>
+        <TaskTile
+          v-for="s in ordered"
+          :key="s.id"
+          :data-session-id="s.id"
+          class="ident"
+          :class="[
+            `in-${sectionKeyOf(s)}`,
+            {
+              asks: needsYou(s),
+              pinned: gridIds.has(s.id),
+              'is-seen': sectionKeyOf(s) === 'turn-done' && !isUnseenTurn(s),
+              'is-pickable': view === 'live',
+              'drop-before': dropTarget?.id === s.id && !dropTarget.isAfter,
+              'drop-after': dropTarget?.id === s.id && dropTarget.isAfter
+            }
+          ]"
+          :style="{ '--id-color': identityFor(s).color }"
+          draggable="true"
+          @dragstart="onSideDragStart($event, s.id)"
+          @dragover="onSideDragOver($event, s.id)"
+          @drop="onSideDrop"
+          @dragend="onSideDragEnd"
+          :ticket-key="labelOf(s)"
+          :summary="titleOf(s)"
+          :priority="ticketOf(s)?.priority ?? null"
+          :mr="mrOf(s)"
+          :session="s"
+          :identity="identityFor(s)"
+          :is-pinned="gridIds.has(s.id)"
+          mr-title="Open the task"
+          @open-mr="openTask(s)"
+          @click="pickSide(s, $event)"
+        >
+          <template #ticket-key>
+            <button class="key" :title="`Open ${labelOf(s)}`" @click="openTask(s)">
+              {{ labelOf(s) }}
+            </button>
           </template>
-        </template>
+          <template #marks>
+            <span class="pill" :class="sectionKeyOf(s)">{{ STATUS_PILL[sectionKeyOf(s)] }}</span>
+            <span v-if="isNewCr(s)" class="chip cr">new CR</span>
+            <span v-if="sectionKeyOf(s) === 'working'" class="elapsed" title="Working for">{{
+              elapsedOf(s)
+            }}</span>
+          </template>
+          <template #chips>
+          <div v-if="reviewOf(s) || jiraStatusOf(s) || s.contextTokens" class="chips">
+            <span v-if="reviewOf(s)" class="chip kind">review</span>
+            <span v-if="reviewOf(s)" class="chip">{{ reviewOf(s)?.projectName }}</span>
+            <span v-if="reviewOf(s)?.author" class="chip dim">{{ reviewOf(s)?.author }}</span>
+            <span v-if="jiraStatusOf(s)" class="chip status">{{ jiraStatusOf(s) }}</span>
+            <span v-if="s.contextTokens" class="chip dim" title="Context"
+              >{{ Math.round(s.contextTokens / 1000) }}k</span
+            >
+          </div>
+          </template>
+          <template #actions>
+          <div class="actions">
+            <button
+              class="act"
+              :class="{ on: gridIds.has(s.id) }"
+              :title="gridIds.has(s.id) ? 'Unpin from the grid' : 'Pin to the grid'"
+              @click="gridIds.has(s.id) ? unpin(s.id) : pin(s)"
+            >
+              <Icon name="dashboard" :size="12" />{{ gridIds.has(s.id) ? 'Pinned' : 'Pin' }}
+            </button>
+            <AutonomyMenu
+              is-compact
+              :value="choiceOf(jobOf(s))"
+              :is-disabled="!jobOf(s) && !s.ticket"
+              disabled-hint="Only a session with a ticket can be orchestrated"
+              @change="(a) => setAutonomy(s, a)"
+            />
+            <span class="grow" />
+            <button class="act" title="Put the session to sleep" @click="sleepNow(s)">
+              <Icon name="moon" :size="12" />
+            </button>
+            <button class="act danger" title="Stop the session" @click="stop(s)">
+              <Icon name="stop" :size="12" />
+            </button>
+          </div>
+          </template>
+        </TaskTile>
         <template v-if="loose.length">
           <h3>Jobs</h3>
           <div v-for="j in loose" :key="j.id" class="job" :class="j.state" @click="emit('open', j)">
@@ -1029,24 +955,12 @@ onBeforeUnmount(leavePanel)
           </div>
         </div>
         <div v-show="view === 'live'" class="grid">
-          <template v-for="z in liveZones" :key="z.key">
-            <button
-              class="zone"
-              :class="z.key"
-              :aria-expanded="!collapsedZones.has(z.key)"
-              @click="toggleZone(z.key)"
-            >
-              <span class="fold-mark">{{ collapsedZones.has(z.key) ? '▸' : '▾' }}</span>
-              <Icon :name="ZONE_META[z.key].icon" :size="12" />
-              {{ ZONE_META[z.key].label }}
-              <span class="count">{{ z.count }}</span>
-            </button>
             <PanelGrid
-              v-if="!collapsedZones.has(z.key)"
-              :key="`${zoneLayoutOf(z.key)}-${layoutEpoch}`"
-              :ref="bindZoneGrid(z.key)"
-              :view="zoneLayoutOf(z.key)"
-              :sessions="z.tiles"
+              v-if="liveTiles.length"
+              ref="liveGrid"
+              :key="`${liveLayout}-${layoutEpoch}`"
+              :view="liveLayout"
+              :sessions="liveTiles"
               :all-sessions="sessions"
               :columns="columns.live"
               :active-id="view === 'live' ? placeholderId : null"
@@ -1073,7 +987,6 @@ onBeforeUnmount(leavePanel)
               @look="setLook"
               @expand="openFocus"
             />
-          </template>
           <div v-if="!liveShown.length" class="empty">
             <Icon name="dashboard" :size="28" />
             <p>{{ live.length ? 'No sessions active in the last 24 hours.' : 'No live sessions.' }}</p>
@@ -1218,45 +1131,53 @@ onBeforeUnmount(leavePanel)
     animation: none;
   }
 }
-.side h3.section {
-  display: flex;
+.pill {
+  display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding-left: 6px;
-  border-left: 3px solid currentColor;
-  cursor: pointer;
-  user-select: none;
-}
-.section.working {
-  color: var(--ok);
-}
-.section.needs-input {
-  color: var(--warn);
-}
-.section.turn-done {
-  color: var(--text-2);
-}
-.section.new-cr {
-  color: var(--cr);
-}
-.section .count {
-  padding: 0 6px;
-  font-weight: 400;
+  height: 17px;
+  padding: 0 7px;
+  font-size: 10.5px;
+  font-weight: 600;
   color: var(--text-3);
   background: var(--bg-3);
-  border-radius: 8px;
+  border-radius: 9px;
 }
-.pulse {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
+.pill.needs-input {
+  color: var(--on-accent);
+  background: var(--danger);
+}
+.pill.turn-done {
+  color: var(--on-accent);
   background: var(--ok);
-  animation: pulse 1.4s ease-in-out infinite;
 }
-@keyframes pulse {
-  50% {
-    opacity: 0.3;
-  }
+.pill.working {
+  color: var(--on-accent);
+  background: var(--info);
+}
+.pill.new-cr {
+  color: var(--on-accent);
+  background: var(--warn);
+}
+.ident.in-needs-input {
+  border-left: 3px solid var(--danger);
+}
+.ident.in-turn-done {
+  border-left: 3px solid var(--ok);
+}
+.ident.in-working {
+  border-left: 3px solid var(--info);
+}
+.ident.in-new-cr {
+  border-left: 3px solid var(--warn);
+}
+.ident.in-idle {
+  border-left: 3px solid var(--text-4);
+}
+.ident.drop-before {
+  box-shadow: 0 -2px 0 var(--accent);
+}
+.ident.drop-after {
+  box-shadow: 0 2px 0 var(--accent);
 }
 .ident {
   --edge: var(--id-color);
@@ -1597,39 +1518,6 @@ onBeforeUnmount(leavePanel)
 }
 .grid > .grid-stack {
   flex: none;
-}
-.zone {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin: 8px 4px 4px;
-  padding: 2px 0 2px 6px;
-  font: 600 11px var(--font-ui);
-  color: var(--text-3);
-  text-transform: uppercase;
-  text-align: left;
-  background: none;
-  border: 0;
-  border-left: 3px solid currentColor;
-  cursor: pointer;
-  user-select: none;
-}
-.zone.needs-me {
-  color: var(--warn);
-}
-.zone.working {
-  color: var(--ok);
-}
-.zone.seen {
-  color: var(--text-2);
-}
-.zone .count {
-  padding: 0 6px;
-  font-weight: 400;
-  color: var(--text-3);
-  background: var(--bg-3);
-  border-radius: 8px;
 }
 .empty {
   flex: 1;

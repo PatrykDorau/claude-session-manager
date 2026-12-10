@@ -24,7 +24,7 @@ const props = defineProps<{
   sessions?: Session[]
   isLoading?: boolean
 }>()
-const emit = defineEmits<{ select: [key: string]; settings: []; 'open-mr': [key: string] }>()
+const emit = defineEmits<{ select: [key: string]; settings: []; 'open-mr': [key: string]; start: [key: string] }>()
 
 const JIRA_HINT = {
   'no-token': 'Add a Jira token in Settings to see your tickets.',
@@ -90,6 +90,29 @@ const resetLane = (key: string): void => {
 }
 const isStarred = (row: TaskRow): boolean => props.starred.includes(row.key)
 const toggleStar = (row: TaskRow): void => window.api.setStarred(row.key, !isStarred(row))
+const startingKeys = ref<string[]>([])
+const startErrors = ref<Record<string, string>>({})
+const isStarting = (row: TaskRow): boolean => startingKeys.value.includes(row.key)
+const startTitle = (row: TaskRow): string => startErrors.value[row.key] || 'Start a Claude session'
+const startSession = async (row: TaskRow): Promise<void> => {
+  const repo = window.api.getTaskRepos().byTicket[row.key]
+  if (!repo) {
+    emit('start', row.key)
+    return
+  }
+  if (isStarting(row)) return
+  const isOtherKey = (k: string): boolean => k !== row.key
+  startingKeys.value = [...startingKeys.value, row.key]
+  startErrors.value = { ...startErrors.value, [row.key]: '' }
+  try {
+    const result = await window.api.startTask(row.key, row.summary, repo, 'background')
+    if (result.error) startErrors.value = { ...startErrors.value, [row.key]: result.error }
+  } catch (e) {
+    startErrors.value = { ...startErrors.value, [row.key]: e instanceof Error ? e.message : String(e) }
+  } finally {
+    startingKeys.value = startingKeys.value.filter(isOtherKey)
+  }
+}
 const edgeOf = (row: TaskRow): string => (row.isFromJira ? statusLane(row.status).color : OUTSIDE.color)
 const mrOf = (row: TaskRow): MrRow | undefined => {
   const list = (props.mrs ?? []).filter((m) => m.ticket === row.key)
@@ -166,6 +189,17 @@ const toggleOutside = (key: string): void => {
         <template #top>
           <span v-if="uncommittedCount(r.sessions)" class="unc" :title="`${uncommittedCount(r.sessions)} uncommitted ${uncommittedCount(r.sessions) === 1 ? 'file' : 'files'} in this ticket's folder`"><Icon name="diff" :size="11" />{{ uncommittedCount(r.sessions) }}</span>
           <span v-if="activityOf(r)" class="meta">{{ activityOf(r) }}</span>
+          <button
+            v-if="!r.sessions.some((s) => s.isLive)"
+            class="star start"
+            :class="{ shifted: isTodayOnly, error: !!startErrors[r.key] }"
+            :title="startTitle(r)"
+            :disabled="isStarting(r)"
+            @click.stop="startSession(r)"
+          >
+            <span v-if="isStarting(r)" class="spin" />
+            <Icon v-else name="play" :size="13" />
+          </button>
           <button
             v-if="isTodayOnly"
             class="star finish"
@@ -336,6 +370,33 @@ const toggleOutside = (key: string): void => {
 }
 .star.finish {
   right: 31px;
+}
+.star.start {
+  right: 31px;
+}
+.star.start.shifted {
+  right: 55px;
+}
+.tile:hover .star.start:disabled,
+.star.start.error {
+  opacity: 1;
+}
+.star.start:hover,
+.star.start.error {
+  color: var(--accent);
+}
+.spin {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--line-3);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 .star.finish:hover,
 .star.finish.on {

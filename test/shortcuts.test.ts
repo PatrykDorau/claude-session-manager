@@ -20,6 +20,15 @@ describe('appShortcut', () => {
     expect(appShortcut(press('d', { ctrl: true, shift: true }))).toBe('dispatcher')
   })
 
+  it('maps Ctrl+Shift+N to a new session in either case', () => {
+    expect(appShortcut(press('N', { ctrl: true, shift: true }))).toBe('newSession')
+    expect(appShortcut(press('n', { ctrl: true, shift: true }))).toBe('newSession')
+  })
+
+  it('leaves Ctrl+N to the terminal', () => {
+    expect(appShortcut(press('n', { ctrl: true }))).toBeNull()
+  })
+
   it('leaves Ctrl+D to the terminal', () => {
     expect(appShortcut(press('d', { ctrl: true }))).toBeNull()
   })

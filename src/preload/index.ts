@@ -26,6 +26,7 @@ import type {
   MrFile,
   MyTasks,
   QuickAction,
+  Project,
   Session,
   SessionDetail,
   InboxItem,
@@ -118,7 +119,7 @@ const api = {
   },
   openTaskClaude: (key: string, termId: string, cols: number, rows: number): Promise<{ error: string | null }> =>
     ipcRenderer.invoke('open-task-claude', key, termId, cols, rows),
-  getTaskRepos: (): { roots: { path: string; name: string }[]; byPrefix: Record<string, string> } =>
+  getTaskRepos: (): { roots: { path: string; name: string }[]; byTicket: Record<string, string> } =>
     ipcRenderer.sendSync('task-repos'),
   pickRepo: (): Promise<{ repo: { path: string; name: string } | null; error: string | null }> => ipcRenderer.invoke('pick-repo'),
   getVscodeLayout: (): VscodeProfile[] => ipcRenderer.sendSync('vscode-layout-status'),
@@ -174,6 +175,7 @@ const api = {
     timesheetHours: number
     isSleepEnabled: boolean
     sleepAfterHours: number
+    projects: Project[]
   } => ipcRenderer.sendSync('get-settings'),
   setSettings: (patch: {
     jiraBase?: string
@@ -197,6 +199,7 @@ const api = {
     orchestratorBots?: string
     isSleepEnabled?: boolean
     sleepAfterHours?: number
+    projects?: Project[]
   }): void => {
     ipcRenderer.send('set-settings', patch)
   },

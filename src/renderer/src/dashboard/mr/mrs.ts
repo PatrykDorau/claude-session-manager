@@ -14,11 +14,16 @@ export interface MrFilter {
 
 export const APPROVALS_NEEDED = 2
 
-export type MrMark = 'merged' | 'approved' | null
+export type MrMark = 'closed' | 'merged' | 'approved' | null
 
-export const mrMark = (row: MrRow): MrMark => (row.state === 'merged' ? 'merged' : row.review === 'approved' || row.isApprovedByMe ? 'approved' : null)
+export const mrMark = (row: MrRow): MrMark =>
+  row.state === 'closed' ? 'closed' : row.state === 'merged' ? 'merged' : row.review === 'approved' || row.isApprovedByMe ? 'approved' : null
 
-export const mergedLast = (rows: MrRow[]): MrRow[] => [...rows.filter((r) => r.state !== 'merged'), ...rows.filter((r) => r.state === 'merged')]
+export const mergedLast = (rows: MrRow[]): MrRow[] => [
+  ...rows.filter((r) => r.state !== 'merged' && r.state !== 'closed'),
+  ...rows.filter((r) => r.state === 'merged'),
+  ...rows.filter((r) => r.state === 'closed')
+]
 
 const isQueryMatch = (row: MrRow, needle: string): boolean =>
   !needle ||

@@ -7,14 +7,7 @@ const emit = defineEmits<{ close: []; started: [sessionId: string | null]; resum
 
 const repos = window.api.getTaskRepos()
 const toKey = (p: string): string => p.toLowerCase().replace(/\\/g, '/').replace(/\/+$/, '')
-const knownRoots = (): { path: string; name: string }[] => {
-  const extra = [...new Set(Object.values(repos.byPrefix))]
-    .filter((p) => !repos.roots.some((r) => toKey(r.path) === toKey(p)))
-    .map((p) => ({ path: p, name: p.split(/[\\/]/).filter(Boolean).pop() ?? p }))
-  return [...repos.roots, ...extra]
-}
-const roots = ref(knownRoots())
-const prefix = props.row.key.split('-')[0].toUpperCase()
+const roots = ref(repos.roots)
 const findSessionRoot = (): string | undefined => {
   const path = props.row.sessions[0]?.projectPath
   if (!path) return undefined
@@ -22,7 +15,7 @@ const findSessionRoot = (): string | undefined => {
   const root = toKey(cut >= 0 ? path.slice(0, cut) : path)
   return roots.value.find((r) => toKey(r.path) === root)?.path
 }
-const repo = ref(findSessionRoot() ?? repos.byPrefix[prefix] ?? roots.value[0]?.path ?? '')
+const repo = ref(findSessionRoot() ?? repos.byTicket[props.row.key] ?? roots.value[0]?.path ?? '')
 const mode = ref<'vscode' | 'background'>(props.isBackgroundOnly ? 'background' : 'vscode')
 const isStarting = ref(false)
 const error = ref<string | null>(null)

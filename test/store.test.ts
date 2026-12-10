@@ -65,7 +65,8 @@ const base: State = {
     orchestratorBots: '',
     timesheetHours: 8,
     isSleepEnabled: true,
-    sleepAfterHours: 8
+    sleepAfterHours: 8,
+    projects: []
   }
 }
 
@@ -261,7 +262,8 @@ describe('store io', () => {
         orchestratorBots: 'bot-a, bot-b',
         timesheetHours: 6,
         isSleepEnabled: false,
-        sleepAfterHours: 2
+        sleepAfterHours: 2,
+        projects: [{ name: 'p', path: 'C:/P', rules: [{ prefix: 'AC', tag: null }] }]
       }
     }
     saveState(file, next)
@@ -304,6 +306,33 @@ describe('dashboard state', () => {
     const s = load({ settings: { quickActions: [{ label: 'a', prompt: 'b' }] }, dashboardBounds: { x: 1, y: 2, width: 3, height: 4 } })
     expect(s.settings.quickActions).toEqual([{ label: 'a', prompt: 'b' }])
     expect(s.dashboardBounds).toEqual({ x: 1, y: 2, width: 3, height: 4 })
+  })
+})
+
+describe('projects setting', () => {
+  const load = (o: unknown): State => {
+    const dir = mkdtempSync(join(tmpdir(), 'css-'))
+    const file = join(dir, 'state.json')
+    writeFileSync(file, JSON.stringify(o))
+    const s = loadState(file)
+    rmSync(dir, { recursive: true, force: true })
+    return s
+  }
+  it('keeps valid projects and rules and drops invalid ones', () => {
+    const projects = [{ name: 'a', path: 'C:\\a', rules: [{ prefix: 'X', tag: null }, { prefix: 1 }] }, { path: 3 }]
+    expect(load({ settings: { projects } }).settings.projects).toEqual([{ name: 'a', path: 'C:\\a', rules: [{ prefix: 'X', tag: null }] }])
+  })
+  it('upper-cases the prefix and keeps a string tag', () => {
+    const projects = [{ name: 'a', path: 'C:\\a', rules: [{ prefix: 'ac', tag: 'WEB' }] }]
+    expect(load({ settings: { projects } }).settings.projects).toEqual([{ name: 'a', path: 'C:\\a', rules: [{ prefix: 'AC', tag: 'WEB' }] }])
+  })
+  it('upper-cases a lowercase tag', () => {
+    const projects = [{ name: 'a', path: 'C:\\a', rules: [{ prefix: 'ac', tag: 'fo_web' }] }]
+    expect(load({ settings: { projects } }).settings.projects[0].rules).toEqual([{ prefix: 'AC', tag: 'FO_WEB' }])
+  })
+  it('defaults to no projects', () => {
+    expect(load({}).settings.projects).toEqual([])
+    expect(load({ settings: { projects: 'x' } }).settings.projects).toEqual([])
   })
 })
 

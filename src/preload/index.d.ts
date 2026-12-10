@@ -15,6 +15,7 @@ import type {
   MrFile,
   MyTasks,
   QuickAction,
+  Project,
   Session,
   SessionDetail,
   InboxItem,
@@ -69,7 +70,7 @@ declare global {
       setRoutineEnabled: (id: string, isEnabled: boolean) => Promise<{ error: string | null; sessionId?: string }>
       openTaskCode: (key: string) => void
       openTaskClaude: (key: string, termId: string, cols: number, rows: number) => Promise<{ error: string | null }>
-      getTaskRepos: () => { roots: { path: string; name: string }[]; byPrefix: Record<string, string> }
+      getTaskRepos: () => { roots: { path: string; name: string }[]; byTicket: Record<string, string> }
       pickRepo: () => Promise<{ repo: { path: string; name: string } | null; error: string | null }>
       getVscodeLayout: () => VscodeProfile[]
       applyVscodeLayout: () => VscodeProfile[]
@@ -108,6 +109,7 @@ declare global {
     timesheetHours: number
         isSleepEnabled: boolean
         sleepAfterHours: number
+        projects: Project[]
       }
       setSettings: (patch: {
         jiraBase?: string
@@ -131,6 +133,7 @@ declare global {
     orchestratorBots?: string
         isSleepEnabled?: boolean
         sleepAfterHours?: number
+        projects?: Project[]
       }) => void
       setFinished: (id: string, on: boolean) => void
       syncJira: () => Promise<void>

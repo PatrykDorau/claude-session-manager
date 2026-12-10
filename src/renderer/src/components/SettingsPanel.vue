@@ -2,7 +2,7 @@
 import { ref, inject } from 'vue'
 import type { Ref } from 'vue'
 import { SOUNDS, playSound, type SoundName } from '../sound'
-import { STAGES, type Stage } from '../types'
+import { STAGES, type Stage, type Project } from '../types'
 import { STAGE_LABEL } from '../display'
 import { PLACEHOLDERS } from '../quickactions'
 
@@ -96,6 +96,35 @@ const addQuickAction = (): void => {
 const removeQuickAction = (index: number): void => {
   quickActions.value = quickActions.value.filter((_a, i) => i !== index)
   saveQuickActions()
+}
+const projects = ref<Project[]>(initial.projects.map((p) => ({ ...p, rules: p.rules.map((r) => ({ ...r })) })))
+const toFolderKey = (p: string): string => p.toLowerCase().replace(/\\/g, '/').replace(/\/+$/, '')
+const saveProjects = (): void =>
+  window.api.setSettings({
+    projects: projects.value.map((p) => ({
+      name: p.name,
+      path: p.path,
+      rules: p.rules
+        .filter((r) => r.prefix.trim())
+        .map((r) => ({ prefix: r.prefix.trim().toUpperCase(), tag: r.tag?.trim() || null }))
+    }))
+  })
+const addProject = async (): Promise<void> => {
+  const { repo } = await window.api.pickRepo()
+  if (!repo || projects.value.some((p) => toFolderKey(p.path) === toFolderKey(repo.path))) return
+  projects.value = [...projects.value, { name: repo.name, path: repo.path, rules: [] }]
+  saveProjects()
+}
+const removeProject = (index: number): void => {
+  projects.value = projects.value.filter((_p, i) => i !== index)
+  saveProjects()
+}
+const addProjectRule = (index: number): void => {
+  projects.value[index].rules.push({ prefix: '', tag: null })
+}
+const removeProjectRule = (index: number, ruleIndex: number): void => {
+  projects.value[index].rules = projects.value[index].rules.filter((_r, i) => i !== ruleIndex)
+  saveProjects()
 }
 function saveJiraStatuses(): void {
   window.api.setSettings({ jiraDoneStatuses: jiraDoneStatuses.value })
@@ -214,6 +243,23 @@ function copyDiag(): void {
       />
       <small class="hint">Comma-separated statuses that count as finished (case-insensitive).</small>
     </label>
+
+    <div class="field">
+      <span class="flbl">Projects</span>
+      <div v-for="(p, i) in projects" :key="p.path" class="qa">
+        <input v-model="p.name" class="inp" placeholder="Project name" @change="saveProjects" />
+        <small class="hint">{{ p.path }}</small>
+        <div v-for="(r, ri) in p.rules" :key="ri" class="rule">
+          <input v-model="r.prefix" class="inp" spellcheck="false" placeholder="Prefix" @change="saveProjects" />
+          <input v-model="r.tag" class="inp" spellcheck="false" placeholder="Tag (empty = any)" @change="saveProjects" />
+          <button class="btn" @click="removeProjectRule(i, ri)">Remove rule</button>
+        </div>
+        <button class="btn" @click="addProjectRule(i)">Add rule</button>
+        <button class="btn" @click="removeProject(i)">Remove</button>
+      </div>
+      <button class="btn" @click="addProject">Add project…</button>
+      <small class="hint">Tickets start in the project whose rule matches their prefix and title tag, e.g. SOFRMPT + FO_WEB.</small>
+    </div>
 
     <label class="field">
       <span class="flbl">Ticket prefixes</span>
@@ -482,6 +528,10 @@ function copyDiag(): void {
   margin-bottom: 8px;
   padding-bottom: 8px;
   border-bottom: 1px solid #3a3a3a;
+}
+.rule {
+  display: flex;
+  gap: 4px;
 }
 .hint {
   display: block;
