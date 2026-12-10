@@ -38,6 +38,10 @@ const onPtyAttached = (cb: (id: string, cols: number, rows: number) => void): vo
   attachListeners.push(cb)
 }
 
+const dataListeners: ((id: string, chunk: string) => void)[] = []
+const onPtyData = (cb: (id: string, chunk: string) => void): void => {
+  dataListeners.push(cb)
+}
 const rekeyListeners: ((from: string, to: string) => void)[] = []
 const onPtyRekey = (cb: (from: string, to: string) => void): void => {
   rekeyListeners.push(cb)
@@ -52,7 +56,7 @@ beforeEach(() => {
   vi.stubGlobal('document', { createElement: fakeElement })
   vi.stubGlobal('window', {
     api: {
-      onPtyData: vi.fn(),
+      onPtyData,
       onPtyRekey,
       onPtyExit: vi.fn(),
       onPtyDetached,
@@ -273,5 +277,24 @@ describe('retainTerminal', () => {
     releaseTerminal('used')
     vi.runAllTimers()
     expect(closeTerminal).toHaveBeenCalledWith('used')
+  })
+})
+
+describe('reconnect state', () => {
+  it('marks the terminal reconnecting and clears it when output resumes, notifying each change once', async () => {
+    const { acquireTerminal, releaseTerminal } = await import('../src/renderer/src/dashboard/terminal/terminalpool')
+    const entry = acquireTerminal('rc')
+    const changed = vi.fn()
+    entry.onReconnect.add(changed)
+    const emit = (chunk: string): void => dataListeners.forEach((cb) => cb('rc', chunk))
+    emit('Reconnecting to 12bcbe86…\r\n')
+    emit('Reconnecting to 12bcbe86…\r\n')
+    expect(entry.reconnectingSince).not.toBeNull()
+    expect(changed).toHaveBeenCalledTimes(1)
+    emit('> prompt')
+    expect(entry.reconnectingSince).toBeNull()
+    expect(changed).toHaveBeenCalledTimes(2)
+    releaseTerminal('rc')
+    vi.runAllTimers()
   })
 })

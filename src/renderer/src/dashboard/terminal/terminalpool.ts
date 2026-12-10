@@ -1,6 +1,7 @@
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { attachClipboard } from './termclipboard'
+import { nextReconnectingSince } from './reconnect'
 
 export interface PooledTerminal {
   term: Terminal
@@ -14,6 +15,8 @@ export interface PooledTerminal {
   onExit: Set<(code: number) => void>
   onDetach: Set<() => void>
   onAttach: Set<() => void>
+  reconnectingSince: number | null
+  onReconnect: Set<() => void>
 }
 
 const runCallback = (cb: () => void): void => cb()
@@ -27,7 +30,16 @@ const currentKey = (sessionId: string): string => renamed.get(sessionId) ?? sess
 const listen = (): void => {
   if (isListening) return
   isListening = true
-  window.api.onPtyData((id, chunk) => pool.get(id)?.term.write(chunk))
+  const onData = (id: string, chunk: string): void => {
+    const entry = pool.get(id)
+    if (!entry) return
+    entry.term.write(chunk)
+    const since = nextReconnectingSince(chunk, entry.reconnectingSince, Date.now())
+    const isChanged = (since === null) !== (entry.reconnectingSince === null)
+    entry.reconnectingSince = since
+    if (isChanged) entry.onReconnect.forEach(runCallback)
+  }
+  window.api.onPtyData(onData)
   window.api.onPtyRekey((from, to) => {
     const entry = pool.get(from)
     if (!entry || pool.has(to)) return
@@ -105,7 +117,7 @@ export const acquireTerminal = (sessionId: string): PooledTerminal => {
   })
   const fit = new FitAddon()
   term.loadAddon(fit)
-  const entry: PooledTerminal = { term, fit, element, isAttached: false, isWaitingToAttach: false, openedAt: 0, detachedAt: 0, users: 1, onExit: new Set(), onDetach: new Set(), onAttach: new Set() }
+  const entry: PooledTerminal = { term, fit, element, isAttached: false, isWaitingToAttach: false, openedAt: 0, detachedAt: 0, users: 1, onExit: new Set(), onDetach: new Set(), onAttach: new Set(), reconnectingSince: null, onReconnect: new Set() }
   term.onData((data) => window.api.writeTerminal(keys.get(entry) ?? sessionId, data))
   pool.set(sessionId, entry)
   keys.set(entry, sessionId)

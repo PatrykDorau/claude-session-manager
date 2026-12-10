@@ -311,6 +311,7 @@ watch(isDescEditing, onDescEditing)
 <template>
   <div v-if="isHeaderShown" class="ovhead">
     <MrHeaderControls part="title" :row="row" :state="state" :is-gone="isGone" :is-address-pending="isAddressPending ?? false" :open-items="headerOpenItems" @address-comments="addressComments" />
+    <MrHeaderControls part="buttons" :row="row" :state="state" :is-gone="isGone" :is-address-pending="isAddressPending ?? false" :open-items="headerOpenItems" />
   </div>
   <div class="ov">
     <div class="ovmain">
