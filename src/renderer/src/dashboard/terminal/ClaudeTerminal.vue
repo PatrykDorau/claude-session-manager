@@ -5,6 +5,7 @@ import type { MissingFolder, SessionDetail, TerminalMode } from '../../types'
 import { isQuickExit } from '../dashboard'
 import { missingFolderText } from './missingfolder'
 import { acquireTerminal, releaseTerminal, showTerminalIn, startHeartbeat, syncPtySize } from './terminalpool'
+import { RECONNECT_LIMIT_MS } from './reconnect'
 
 const props = defineProps<{ sessionId: string; projectName: string; isAutoResume?: boolean; sleptAt?: number | null }>()
 const emit = defineEmits<{ mode: [mode: TerminalMode | null]; exited: []; focusVscode: [] }>()
@@ -189,6 +190,25 @@ const takeOverInteractive = async (): Promise<void> => {
   }
 }
 
+const isReconnecting = ref(shared.reconnectingSince !== null)
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+const runListener = (cb: () => void): void => cb()
+const reattach = async (): Promise<void> => {
+  if (shared.reconnectingSince === null) return
+  shared.reconnectingSince = null
+  shared.onReconnect.forEach(runListener)
+  window.api.closeTerminal(props.sessionId)
+  shared.isAttached = false
+  await resumeHere()
+}
+const onReconnect = (): void => {
+  isReconnecting.value = shared.reconnectingSince !== null
+  if (reconnectTimer) clearTimeout(reconnectTimer)
+  reconnectTimer = isReconnecting.value ? setTimeout(reattach, RECONNECT_LIMIT_MS) : null
+}
+shared.onReconnect.add(onReconnect)
+onReconnect()
+
 const paste = (text: string): void => {
   if (mode.value !== 'attach') return
   window.api.writeTerminal(props.sessionId, `\x1b[200~${text}\x1b[201~`)
@@ -255,6 +275,8 @@ onBeforeUnmount(() => {
   observer?.disconnect()
   if (fitTimer) clearTimeout(fitTimer)
   if (retryTimer) clearTimeout(retryTimer)
+  if (reconnectTimer) clearTimeout(reconnectTimer)
+  shared.onReconnect.delete(onReconnect)
   shared.onExit.delete(onExit)
   shared.onDetach.delete(onDetach)
   shared.onAttach.delete(onAttach)
@@ -265,6 +287,10 @@ onBeforeUnmount(() => {
 <template>
   <div class="tw">
     <div v-show="mode === 'attach'" ref="host" class="xterm-host" />
+    <div v-if="mode === 'attach' && isReconnecting && !isBusy" class="reconnect" role="status">
+      <span class="spin" />Claude Code restarted (update) — reconnecting…
+      <button class="db ghost" @click="reattach">Reconnect now</button>
+    </div>
     <div v-if="mode === 'attach' && (isBusy || error || endedCode !== null)" class="overlay">
       <span v-if="isBusy" class="muted"><span class="spin" />Attaching to the session…</span>
       <span v-else-if="error" class="warn">{{ error }}</span>
@@ -337,6 +363,21 @@ onBeforeUnmount(() => {
   top: 8px;
   right: 12px;
   font-size: 11px;
+}
+.reconnect {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--bg-2);
+  border: 1px solid var(--bg-4);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--text-2);
 }
 .readonly {
   flex: 1;
