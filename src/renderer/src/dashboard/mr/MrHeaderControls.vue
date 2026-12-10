@@ -4,7 +4,7 @@ import type { MrState } from './mrstate'
 import Icon from '../ui/Icon.vue'
 import MenuButton from '../ui/MenuButton.vue'
 
-const props = defineProps<{ row: MrRow; state: MrState; isGone: boolean; isAddressPending: boolean; openItems: MenuItem[]; part?: 'title' | 'actions' }>()
+const props = defineProps<{ row: MrRow; state: MrState; isGone: boolean; isAddressPending: boolean; openItems: MenuItem[]; part?: 'title' | 'actions' | 'buttons' }>()
 const emit = defineEmits<{ 'address-comments': []; 'edit-description': [] }>()
 
 const { isMine, busyAction, overview, isDraftMr, toggleDraft, isTitleEditing, titleText, startTitleEdit, saveTitle, isRefreshingStatus, refreshStatus, isDescEditing, startDescEdit } = props.state
@@ -16,11 +16,13 @@ const editDescription = (): void => {
 </script>
 
 <template>
-  <template v-if="part !== 'actions'">
-    <button v-if="overview" class="linkbtn draftlink" :disabled="!!busyAction || isGone" :title="isDraftMr ? 'Remove the Draft prefix so it can be merged' : 'Mark as draft so it cannot be merged yet'" @click="toggleDraft">
+  <div v-if="part === 'buttons' && overview" class="titlebtns">
+    <button class="btn sm" :disabled="!!busyAction || isGone" :title="isDraftMr ? 'Remove the Draft prefix so it can be merged' : 'Mark as draft so it cannot be merged yet'" @click="toggleDraft">
       {{ isDraftMr ? 'Mark as ready' : 'Mark as draft' }}
     </button>
-    <button v-if="overview" class="linkbtn draftlink" :disabled="isGone || isDescEditing" title="Edit the merge request description" @click="editDescription">Edit description</button>
+    <button class="btn sm" :disabled="isGone || isDescEditing" title="Edit the merge request description" @click="editDescription">Edit description</button>
+  </div>
+  <template v-if="part !== 'actions' && part !== 'buttons'">
     <input
       v-if="isTitleEditing"
       v-model="titleText"
@@ -34,7 +36,7 @@ const editDescription = (): void => {
     </template>
     <h1 v-else class="title editable" :title="`${row.title} — click to edit`" @click="startTitleEdit">{{ row.title }}</h1>
   </template>
-  <template v-if="part !== 'title'">
+  <template v-if="part !== 'title' && part !== 'buttons'">
     <button class="btn icon" :class="{ spinning: isRefreshingStatus }" :disabled="isRefreshingStatus" title="Reload this merge request from GitLab" @click="refreshStatus"><Icon name="refresh" :size="14" /></button>
     <MenuButton label="Open in" icon="external" :items="openItems" />
     <button
@@ -115,17 +117,6 @@ const editDescription = (): void => {
     transform: rotate(360deg);
   }
 }
-.linkbtn {
-  padding: 0;
-  font: 12px var(--font-ui);
-  color: var(--text-4);
-  background: none;
-  border: none;
-  cursor: pointer;
-}
-.linkbtn:hover:not(:disabled) {
-  color: var(--text);
-}
 .title.editable {
   cursor: text;
 }
@@ -143,9 +134,11 @@ const editDescription = (): void => {
   border-radius: 6px;
   outline: none;
 }
-.draftlink {
-  flex: none;
-  font-size: 12px;
+.titlebtns {
+  display: flex;
+  flex-basis: 100%;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 .btn.icon {
   width: 30px;

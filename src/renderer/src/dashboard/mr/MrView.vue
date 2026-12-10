@@ -276,6 +276,7 @@ onBeforeUnmount(() => {
         <MrHeaderControls part="title" :row="row" :state="state" :is-gone="isGone" :is-address-pending="isAddressPending" :open-items="openItems" @address-comments="addressComments" @edit-description="tab = 'overview'" />
         <button v-if="row.ticket" class="fact jira" title="Open in Jira" @click="openJira(row.ticket)">{{ row.ticket }}</button>
       </div>
+      <MrHeaderControls part="buttons" :row="row" :state="state" :is-gone="isGone" :is-address-pending="isAddressPending" :open-items="openItems" @edit-description="tab = 'overview'" />
       <div v-if="status?.state || approvalText" class="status">
         <span v-if="status?.state?.pipeline" class="st" :style="{ color: PIPELINE_COLOR[status.state.pipeline] ?? '#9d9d9d' }">
           <i :style="{ background: PIPELINE_COLOR[status.state.pipeline] ?? '#9d9d9d' }" />Pipeline {{ status.state.pipeline }}
