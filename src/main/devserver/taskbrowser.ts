@@ -102,7 +102,12 @@ const SKIPPED = new Set([
   'SingletonCookie',
   'SingletonSocket',
   'lockfile',
-  'LOCK'
+  'LOCK',
+  'Sessions',
+  'Current Session',
+  'Current Tabs',
+  'Last Session',
+  'Last Tabs'
 ])
 
 const copyTree = async (from: string, to: string): Promise<void> => {
