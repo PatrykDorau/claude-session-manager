@@ -89,6 +89,26 @@ describe('seedProfile', () => {
     expect(await seedProfile(base, target)).toBe(false)
     rmSync(root, { recursive: true, force: true })
   })
+
+  it('does not copy the open tabs of the base profile', async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const { tmpdir } = await import('node:os')
+    const root = mkdtempSync(join(tmpdir(), 'prof-'))
+    const base = join(root, 'base')
+    mkdirSync(join(base, 'Default', 'Sessions'), { recursive: true })
+    writeFileSync(join(base, 'Default', 'Sessions', 'Tabs_1'), 'http://localhost:8080')
+    writeFileSync(join(base, 'Default', 'Current Tabs'), 'http://localhost:8080')
+    writeFileSync(join(base, 'Default', 'Last Session'), 'http://localhost:8080')
+    writeFileSync(join(base, 'Default', 'Preferences'), '{}')
+    const target = join(root, 'task')
+    expect(await seedProfile(base, target)).toBe(true)
+    expect(existsSync(join(target, 'Default', 'Preferences'))).toBe(true)
+    expect(existsSync(join(target, 'Default', 'Sessions'))).toBe(false)
+    expect(existsSync(join(target, 'Default', 'Current Tabs'))).toBe(false)
+    expect(existsSync(join(target, 'Default', 'Last Session'))).toBe(false)
+    rmSync(root, { recursive: true, force: true })
+  })
 })
 
 describe('writeTaskMcpFile', () => {
