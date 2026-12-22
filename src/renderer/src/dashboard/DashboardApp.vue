@@ -39,7 +39,8 @@ import { FOCUS_PING_MS, startFocusPing, type ActivitySurface } from './sessions/
 import { countOpenHosts } from './servers/hosts'
 import { onVisible, whenVisible } from './ui/visibility'
 import { appShortcut } from './shortcuts'
-import { isBackKey, isEditableTarget, popEntry, pushEntry, type NavEntry } from './navhistory'
+import { commitKey, entryLabel, isBackKey, isEditableTarget, isForwardKey, parseCommitKey, popEntry, pushEntry, recordNav, takeForward, type NavEntry } from './navhistory'
+import HistoryView from './history/HistoryView.vue'
 import DispatcherOverlay from './orchestrator/DispatcherOverlay.vue'
 
 const sessions = ref<Session[]>([])
@@ -51,6 +52,7 @@ const page = ref<DashboardPage>('today')
 const selectedKey = ref<string | null>(null)
 const myMrs = ref<MyMrs>(window.api.getMyMrs())
 const selectedMrKey = ref<string | null>(null)
+const selectedCommit = ref<{ repo: string; sha: string } | null>(null)
 const servers = ref<DevServer[]>(window.api.getServers())
 const isSessionsLoaded = ref(false)
 const isChangesReady = ref(window.api.isChangesReady())
@@ -99,7 +101,7 @@ const selectedSupervisor = ref<string | null>(null)
 const isMovingOnly = ref(false)
 const isFinishedHidden = ref(false)
 const isTreePage = computed(() => page.value === 'tree')
-const isHostsPage = computed(() => page.value === 'hosts' || page.value === 'insights' || page.value === 'timesheet' || page.value === 'flow' || page.value === 'today' || page.value === 'catalog')
+const isHostsPage = computed(() => page.value === 'hosts' || page.value === 'insights' || page.value === 'timesheet' || page.value === 'flow' || page.value === 'today' || page.value === 'catalog' || page.value === 'history')
 const visibleGroups = computed(() =>
   filterGroups(agentGroups.value, { isMovingOnly: isMovingOnly.value, isFinishedHidden: isFinishedHidden.value })
 )
@@ -143,7 +145,7 @@ const openMr = (key: string, sessionId: string | null = null, isFromMrList = fal
   selectedMrKey.value = key
 }
 
-const focusSession = (target: { ticket: string | null; sessionId: string }): void => {
+const focusSession = (target: { ticket: string | null; sessionId: string; isTakeOver?: boolean }): void => {
   if (dispatcherId.value && target.sessionId.startsWith(dispatcherId.value)) {
     if (page.value === 'today') coordinatorFocus.value += 1
     else isDispatcherOpen.value = true
@@ -157,6 +159,10 @@ const focusSession = (target: { ticket: string | null; sessionId: string }): voi
   const mr = myMrs.value.items.find((m) => m.sessionId === target.sessionId)
   if (mr) {
     openMr(mr.key, target.sessionId)
+    return
+  }
+  if (target.isTakeOver) {
+    pinToToday(target.sessionId)
     return
   }
   page.value = 'tree'
@@ -192,40 +198,67 @@ const viewingId = computed(() => {
 watch(viewingId, (id) => window.api.setViewingSession(id), { immediate: true })
 const isPromptSearchOpen = ref(false)
 const navHistory = ref<NavEntry[]>([])
+const forwardHistory = ref<NavEntry[]>([])
 const isGoingBack = ref(false)
 const currentEntry = computed<NavEntry | null>(() => {
   if (page.value === 'tickets' && selectedKey.value) return { kind: 'ticket', key: selectedKey.value }
   if (isMrPage.value && selectedMrKey.value) return { kind: 'mr', key: selectedMrKey.value }
+  if (page.value === 'history' && selectedCommit.value) return { kind: 'commit', key: commitKey(selectedCommit.value.repo, selectedCommit.value.sha) }
   return null
 })
 const recordEntry = (entry: NavEntry | null): void => {
-  if (entry && !isGoingBack.value) navHistory.value = pushEntry(navHistory.value, entry)
+  if (!entry || isGoingBack.value) return
+  const next = recordNav(navHistory.value, forwardHistory.value, entry)
+  navHistory.value = next.history
+  forwardHistory.value = next.forward
 }
 watch(currentEntry, recordEntry)
 const backTarget = computed(() => popEntry(navHistory.value, isEntryAlive, currentEntry.value !== null))
-const previousEntryKey = computed(() => backTarget.value.entry?.key ?? null)
+const previousEntryKey = computed(() => (backTarget.value.entry ? entryLabel(backTarget.value.entry) : null))
 const isEntryAlive = (entry: NavEntry): boolean => {
+  if (entry.kind === 'commit') return true
   const isSameKey = (row: { key: string }): boolean => row.key === entry.key
   return entry.kind === 'ticket' ? rows.value.some(isSameKey) : myMrs.value.items.some(isSameKey)
+}
+const forwardTarget = computed(() => takeForward(forwardHistory.value, isEntryAlive))
+const nextEntryKey = computed(() => (forwardTarget.value.entry ? entryLabel(forwardTarget.value.entry) : null))
+const openEntry = (entry: NavEntry): void => {
+  if (entry.kind === 'ticket') openTicket(entry.key)
+  else if (entry.kind === 'commit') {
+    page.value = 'history'
+    selectedCommit.value = parseCommitKey(entry.key)
+  } else {
+    page.value = 'mrs'
+    selectedMrKey.value = entry.key
+  }
 }
 const goBack = (): void => {
   const popped = backTarget.value
   if (!popped.entry) return
   isGoingBack.value = true
+  if (currentEntry.value) forwardHistory.value = pushEntry(forwardHistory.value, currentEntry.value)
   navHistory.value = popped.history
-  if (popped.entry.kind === 'ticket') openTicket(popped.entry.key)
-  else {
-    page.value = 'mrs'
-    selectedMrKey.value = popped.entry.key
-  }
+  openEntry(popped.entry)
+  void nextTick(() => {
+    isGoingBack.value = false
+  })
+}
+const goForward = (): void => {
+  const taken = forwardTarget.value
+  if (!taken.entry) return
+  isGoingBack.value = true
+  forwardHistory.value = taken.forward
+  navHistory.value = pushEntry(navHistory.value, taken.entry)
+  openEntry(taken.entry)
   void nextTick(() => {
     isGoingBack.value = false
   })
 }
 const onMouseBack = (ev: MouseEvent): void => {
-  if (ev.button !== 3) return
+  if (ev.button !== 3 && ev.button !== 4) return
   ev.preventDefault()
-  goBack()
+  if (ev.button === 3) goBack()
+  else goForward()
 }
 const onGlobalKey = (ev: KeyboardEvent): void => {
   const isTypingTarget = !!document.activeElement?.closest('.xterm') || isEditableTarget(ev.target as HTMLElement | null)
@@ -233,6 +266,12 @@ const onGlobalKey = (ev: KeyboardEvent): void => {
     if (!backTarget.value.entry) return
     ev.preventDefault()
     if (!ev.repeat) goBack()
+    return
+  }
+  if (isForwardKey(ev, isTypingTarget)) {
+    if (!forwardTarget.value.entry) return
+    ev.preventDefault()
+    if (!ev.repeat) goForward()
     return
   }
   const shortcut = appShortcut(ev)
@@ -349,6 +388,9 @@ const isStartJobsOpen = ref(false)
 const isFreeSessionOpen = ref(false)
 const onFreeSessionStarted = (id: string): void => {
   isFreeSessionOpen.value = false
+  pinToToday(id)
+}
+const pinToToday = (id: string): void => {
   const pins = readPins()
   if (!pins.includes(id)) writePins([...pins, id])
   openPage('today')
@@ -372,7 +414,8 @@ const counts = computed<Record<DashboardPage, number>>(() => ({
   insights: 0,
   timesheet: 0,
   flow: 0,
-  catalog: 0
+  catalog: 0,
+  history: 0
 }))
 
 const alerts = computed(() => ({
@@ -409,7 +452,8 @@ const PAGE_TITLES: Record<DashboardPage, string> = {
   insights: 'Insights',
   timesheet: 'Timesheet',
   flow: 'Flow',
-  catalog: 'Catalog'
+  catalog: 'Catalog',
+  history: 'Git history'
 }
 const listWidth = ref(clampSize(readSize('dash.listWidth', 320), 220, 640))
 const toggleList = (): void => {
@@ -524,6 +568,7 @@ onBeforeUnmount(() => {
     >
       <header class="colhead">
         <button v-if="previousEntryKey" class="backbtn" title="Back (Alt+←)" @click="goBack">← {{ previousEntryKey }}</button>
+        <button v-if="nextEntryKey" class="backbtn" title="Forward (Alt+→)" @click="goForward">{{ nextEntryKey }} →</button>
         <h2>{{ PAGE_TITLES[page] }}</h2>
         <span class="ccount">{{ counts[page] }}</span>
         <span class="grow" />
@@ -649,6 +694,14 @@ onBeforeUnmount(() => {
         :start-request="startRequest"
         @open-mr="openMr"
         @viewing="viewedTabId = $event"
+      />
+    </KeepAlive>
+    <KeepAlive>
+      <HistoryView
+        v-if="page === 'history'"
+        key="history"
+        v-model:commit="selectedCommit"
+        @open-ticket="openTicket"
       />
     </KeepAlive>
     <div v-if="isMrPage && !selectedMr" class="empty">

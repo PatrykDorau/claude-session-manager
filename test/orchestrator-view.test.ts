@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { attentionCount, ticketPickRows, mrPickRows, stateLabel, liveLast, activityFeed, activityTone, choiceOf, autonomyOfChoice, repoChoices } from '../src/renderer/src/dashboard/orchestrator/orchestrator'
+import { attentionCount, ticketPickRows, mrPickRows, stateLabel, liveLast, activityFeed, activityTone, choiceOf, autonomyOfChoice, repoChoices, statusGroupOf, sortByStatusGroup, groupByStatusGroup } from '../src/renderer/src/dashboard/orchestrator/orchestrator'
 import type { MrRow } from '../src/renderer/src/types'
 import type { Job } from '../src/main/orchestrator/orchestrator'
 
@@ -35,16 +35,18 @@ describe('ticketPickRows', () => {
 })
 
 describe('repoChoices', () => {
-  it('uses the resolved repo and falls back to the first root', () => {
+  it('uses the resolved repo and has none for an unresolved ticket', () => {
     const { repoFor } = repoChoices({
       roots: [
         { path: 'C:\\a', name: 'a' },
         { path: 'C:\\b', name: 'b' }
       ],
-      byTicket: { 'X-1': 'C:\\b' }
+      byTicket: { 'X-1': 'C:\\b' },
+      hintByTicket: { 'X-1': 'C:\\a', 'X-3': 'C:\\a' }
     })
     expect(repoFor('X-1')).toBe('C:\\b')
-    expect(repoFor('X-2')).toBe('C:\\a')
+    expect(repoFor('X-3')).toBe('C:\\a')
+    expect(repoFor('X-2')).toBeNull()
   })
 })
 
@@ -112,5 +114,41 @@ describe('autonomy choices', () => {
   it('starts an off job as manual', () => {
     expect(autonomyOfChoice('off')).toBe('manual')
     expect(autonomyOfChoice('autonomous')).toBe('autonomous')
+  })
+})
+
+describe('statusGroupOf', () => {
+  it('puts a live ticket in live whatever Jira says', () => {
+    expect(statusGroupOf({ status: 'To Do', category: 'new', isLive: true, isWorkedOn: false })).toBe('live')
+  })
+  it('treats earlier work as started even when Jira says To Do', () => {
+    expect(statusGroupOf({ status: 'To Do', category: 'new', isLive: false, isWorkedOn: true })).toBe('started')
+  })
+  it('uses the status category first', () => {
+    expect(statusGroupOf({ status: 'Waiting for internal release', category: 'new', isLive: false, isWorkedOn: false })).toBe('new')
+    expect(statusGroupOf({ status: 'Backlog', category: 'indeterminate', isLive: false, isWorkedOn: false })).toBe('started')
+  })
+  it('falls back to status names when the category is missing', () => {
+    for (const status of ['To Do', 'backlog', 'Open', 'Selected for Development'])
+      expect(statusGroupOf({ status, category: undefined, isLive: false, isWorkedOn: false })).toBe('new')
+    expect(statusGroupOf({ status: 'In Progress', category: null, isLive: false, isWorkedOn: false })).toBe('started')
+    expect(statusGroupOf({ status: null, category: null, isLive: false, isWorkedOn: false })).toBe('started')
+  })
+})
+
+describe('groupByStatusGroup', () => {
+  it('groups in new, started, live order and hides empty groups', () => {
+    const rows = [{ k: 'a', g: 'live' }, { k: 'b', g: 'new' }, { k: 'c', g: 'live' }] as const
+    expect(groupByStatusGroup([...rows], (r) => r.g)).toEqual([
+      { group: 'new', rows: [rows[1]] },
+      { group: 'live', rows: [rows[0], rows[2]] }
+    ])
+  })
+})
+
+describe('sortByStatusGroup', () => {
+  it('orders new, started, live and keeps the order inside a group', () => {
+    const rows = [{ k: 'a', g: 'live' }, { k: 'b', g: 'started' }, { k: 'c', g: 'new' }, { k: 'd', g: 'started' }, { k: 'e', g: 'new' }] as const
+    expect(sortByStatusGroup([...rows], (r) => r.g).map((r) => r.k)).toEqual(['c', 'e', 'b', 'd', 'a'])
   })
 })

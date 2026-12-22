@@ -31,9 +31,9 @@ import { stvCommand, serverHost as serverHostName, chromeArgs, sideScreen, isCho
 import { createConnection } from 'node:net'
 import type { LocalHost, ExplainFile, ReviewDoc, ServerSpec } from '../renderer/src/types'
 import { runningSessionIds, findCopies, isAgentRunning, agentOwner, resumeTarget } from './sessions/copies'
-import { terminalMode, attachArgs, attachStep, resumeBackgroundArgs, pasteInput, STOP_TURN, createOpenGuard, runOpen, NOT_ATTACHABLE, isHandedOff, type TerminalMode } from './terminal/terminal'
+import { terminalMode, attachArgs, attachStep, resumeBackgroundArgs, pasteInput, STOP_TURN, createOpenGuard, runOpen, NOT_ATTACHABLE, isHandedOff, isStopping, type TerminalMode } from './terminal/terminal'
 import { readdir, readFile } from 'node:fs/promises'
-import { join as joinPath, dirname, basename } from 'node:path'
+import { join as joinPath, dirname, basename, resolve as resolvePath, relative as relativePath, isAbsolute } from 'node:path'
 import { spawn, execFile, execFileSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { release } from 'node:os'
@@ -52,6 +52,7 @@ import {
   runningResumePids,
   listAgents,
   type AgentInfo,
+  type ClaudeProcess,
   probeCommand,
   branchMergedOrGone,
   listBranchTickets,
@@ -61,9 +62,9 @@ import {
   runGit
 } from './core/processes'
 import { detectWorktreeRepo, parseWorktreeRoot } from './git/worktree'
-import { branchTicket, parsePrefixes } from './tasks/ticket'
+import { branchTicket, isTicketKey, parsePrefixes } from './tasks/ticket'
 import { fetchIssue } from './tasks/jira'
-import { migrateRepoByPrefix, resolveProject, learnRule, sameFolder } from './tasks/projects'
+import { migrateRepoByPrefix, hintRepo, resolveProject, learnRule, sameFolder } from './tasks/projects'
 import { computeFinished, branchKey } from './sessions/finished'
 import {
   findTaskFolder,
@@ -148,7 +149,7 @@ import { parseExplainDoc, explainArgs, explainName } from './tasks/explaindoc'
 import { buildCatalog, readCatalogItem, isInsideDir } from './tasks/catalog'
 import { parseReviewDoc, reviewArgs as reviewPartsArgs, reviewName } from './tasks/reviewdoc'
 import { fetchMrsToReview, enrichMrs, forgetApprovals, fetchDiffStats, fetchMrSha, isInProjects, reviewState, approvalState, carryEnrichment, pruneApproved, sortMrs, seenShas, fetchBranchMrs } from './gitlab/gitlab'
-import type { JiraTicket, MrFile, MrItem, MyMrs } from '../renderer/src/types'
+import type { JiraTicket, MrFile, MrItem, MyMrs, TicketRepo } from '../renderer/src/types'
 import {
   loadState,
   saveState,
@@ -157,6 +158,8 @@ import {
   applyName,
   applyFinished,
   applyTicketOverride,
+  applyTicketRepo,
+  pruneTicketRepos,
   resolveById,
   applyTicketWatched,
   applyTicketFinished,
@@ -169,8 +172,10 @@ import {
 import { installHooks } from './core/hooks'
 import { migrateUserData } from './core/migrate'
 import { listAgentGroups, readAgentRun } from './sessions/agents'
+import { consumeReady, drainDue, markReadyAfter, parsePidFile, printRunsOf, readSessionSteps } from './sessions/printruns'
 import { startBridge, ticketFromPath } from './orchestrator/bridge'
-import { idleHosts } from './devserver/hostidle'
+import { idleHosts, isChromeInUse } from './devserver/hostidle'
+import { probeChromePages } from './devserver/chromeprobe'
 import { dirtyTargets, mergeDirty, isAttachedByCache } from './sessions/dirty'
 import { watchSysStats, type SysStats } from './core/sysstats'
 import { playwrightCliPath, pickChromePort, taskChromeProfile, writeTaskMcp, seedProfile, writeTaskMcpFile, taskMcpArgs } from './devserver/taskbrowser'
@@ -255,6 +260,7 @@ import {
   jobRow,
   answerPrompt,
   answerSummary,
+  decideTicketAttach,
   parseAnswer,
   refusedPrompt,
   sessionEvents,
@@ -271,7 +277,27 @@ import { isForbiddenRequest } from './orchestrator/guard'
 import { parseBots, newHumanNotes, watchAction, watchStep, newCommentsPrompt, parseMrKey, ownMrsToWatch } from './gitlab/mrwatch'
 import { fetchMyUsername, fetchMrState, fetchMrDiscussions, fetchBlobText } from './gitlab/gitlab'
 import { handoffPrompt } from '../renderer/src/dashboard/sessions/context'
+import { preferMain } from '../renderer/src/dashboard/tasks/sideruns'
 import { ideFiles, ideSearch, ideStatus, ideRead, ideChanges, ideRefChanges, ideReadRef, ideRefFiles, ideReadHead } from './git/codeview'
+import { ideCommitChanges, ideReadCommit, ideCommitFiles, isCommitSha } from './git/codeview'
+import { diffBase } from './git/codeview'
+import { createEditScanner } from './git/editscan'
+import { repoRootOf, isTicketBranch, mergeRepos, labelRepos, markedTaskPaths, type RepoCandidate } from './git/ticketrepos'
+import { ticketWorktrees, changeCount } from './git/ticketreposgit'
+import {
+  repoIdentities,
+  searchCommits,
+  listAuthors,
+  containment,
+  commitBody,
+  ticketSummaries,
+  freshness,
+  fetchRepos,
+  type RepoInfo,
+  type SearchResult,
+  type TicketRepoSummary
+} from './git/historygit'
+import { classifyQuery, type CommitHit, type HistoryQuery, type HistorySince } from './git/history'
 import { INSIGHTS_DIR, LEGACY_FACTORY_DIR, INSIGHTS_CHECK, createInsights } from './insights/runner'
 import { CHROME_PATH, CHROME_PROFILE, CHROME_DEBUG_PORT, asServerKind, serverProfile, isHttpsIn, prepareWebEnv, prepareRevSync, repoNameOf } from './devserver/profiles'
 
@@ -373,6 +399,9 @@ const onSetTimesheetHours = (_e: unknown, hours: unknown): void => {
 }
 ipcMain.on('set-timesheet-hours', onSetTimesheetHours)
 let liveAgentIds = new Set<string>()
+let printRuns = new Map<string, number>()
+const pendingTakeOvers = new Set<string>()
+const readyTakeOvers = new Map<string, number>()
 let agentStatus = new Map<string, string>()
 let cachedRunningIds: string[] = []
 let cachedAttaches = new Map<string, number>()
@@ -532,11 +561,13 @@ function decorate(sessions: Session[]): Session[] {
     const before = [...followLinks].filter(([, to]) => to === s.id).map(([from]) => from)
     const inherited = s.ticket ?? before.map((id) => sessions.find((x) => x.id === id)?.ticket).find((t) => !!t) ?? null
     const next = followLinks.get(s.id)
+    const ticket = overrideTicket(inherited, ov)
     return {
       ...s,
       continuedAs: next && sessions.some((x) => x.id === next) ? next : null,
-      ticket: overrideTicket(inherited, ov),
+      ticket,
       manualTicket: ov !== undefined,
+      isSideRun: appState.sideRuns.includes(s.id),
       worktree: !!repo,
       repo: repo ?? null,
       watched: appState.watched.includes(s.id),
@@ -546,13 +577,14 @@ function decorate(sessions: Session[]): Session[] {
       bg: bgAgents.has(s.id),
       sleptAt: sleptAtOf(appState.sleptSessions, sleepingSessions, s.id),
       finished: fin.finished,
-      jiraStatus: fin.jiraStatus,
+      jiraStatus: fin.jiraStatus ?? (ticket ? (appState.jira[ticket]?.status ?? null) : null),
+      jiraSummary: ticket ? (appState.jira[ticket]?.summary ?? null) : null,
       status
     }
   })
 }
 
-async function refreshRunning(): Promise<void> {
+async function refreshRunning(): Promise<ClaudeProcess[]> {
   const procs = await claudeProcesses()
   runningIds = runningSessionIds(procs)
   const isKnownSession = (id: string): boolean => !!sessionById(id)
@@ -570,10 +602,11 @@ async function refreshRunning(): Promise<void> {
   cachedRunningIds = [...new Set(extractResumeIds(procs.map((p) => p.commandLine)).map((id) => activeLinks.get(id) ?? id))]
   cachedAttaches = extractAttachPids(procs)
   warnPromptSkips(procs)
+  return procs
 }
 
 async function refreshAgents(): Promise<void> {
-  await refreshRunning()
+  const procs = await refreshRunning()
   const found = await listAgents()
   if (!found) return
   const all = found.map((a) => ({ ...a, sessionId: clearedIds.get(a.sessionId) ?? a.sessionId }))
@@ -583,12 +616,20 @@ async function refreshAgents(): Promise<void> {
   const toNameEntry = (a: AgentInfo): [string, string] => [a.sessionId, a.name as string]
   agentNames = new Map(all.filter(isNamed).map(toNameEntry))
   liveAgentIds = new Set(list.map((a) => a.sessionId))
+  const pidFileOf = (pid: number): { entrypoint?: string } | null => parsePidFile(readText(joinPath(sessionsDir(), `${pid}.json`)))
+  const commandLineOf = (pid: number): string | null => {
+    const isSamePid = (p: ClaudeProcess): boolean => p.pid === pid
+    return procs.find(isSamePid)?.commandLine ?? null
+  }
+  printRuns = printRunsOf(list, pidFileOf, commandLineOf)
   agentStatus = new Map(list.map((a) => [a.sessionId, a.status]))
   bgAgents = new Map(
     list
       .filter((a) => a.kind === 'background')
       .map((a) => [a.sessionId, { status: a.status, name: a.name, attachId: a.attachId }])
   )
+  const dueIds = drainDue(pendingTakeOvers, liveAgentIds)
+  if (dueIds.length) handleDueTakeOvers(dueIds).catch(() => undefined)
 }
 
 async function refreshDirty(isLiveOnly = false): Promise<void> {
@@ -829,7 +870,7 @@ const deleteWorktree = async (
 }
 
 const openWorktree = (path: string): void => {
-  const newest = sessionsAt(path).reduce<Session | null>(
+  const newest = preferMain(sessionsAt(path)).reduce<Session | null>(
     (a, b) => (!a || b.lastActive > a.lastActive ? b : a),
     null
   )
@@ -852,6 +893,45 @@ const knownRepoRoots = (): string[] => {
   for (const p of [...repoRoots(lastSessions).map(toRootPath), ...appState.settings.projects.map(toRootPath)])
     if (!roots.has(normalizePath(p))) roots.set(normalizePath(p), p)
   return [...roots.values()]
+}
+
+const HISTORY_REPOS_MS = 60000
+let historyRepoMemo: { repos: RepoInfo[]; at: number } | null = null
+
+const refreshHistoryRepos = async (): Promise<RepoInfo[]> => {
+  const repos = await repoIdentities(knownRepoRoots())
+  historyRepoMemo = { repos, at: Date.now() }
+  return repos
+}
+
+const historyRepos = async (): Promise<RepoInfo[]> =>
+  historyRepoMemo && Date.now() - historyRepoMemo.at < HISTORY_REPOS_MS
+    ? historyRepoMemo.repos
+    : refreshHistoryRepos()
+
+const isHistoryRepo = async (path: unknown): Promise<boolean> => {
+  if (typeof path !== 'string' || !path) return false
+  const key = resolvePath(path).toLowerCase()
+  const isSame = (repo: RepoInfo): boolean => resolvePath(repo.path).toLowerCase() === key
+  return (await historyRepos()).some(isSame)
+}
+
+const isHistoryCommit = async (repo: unknown, sha: unknown): Promise<boolean> =>
+  typeof sha === 'string' && isCommitSha(sha) && (await isHistoryRepo(repo))
+
+const searchHistory = async (query: HistoryQuery): Promise<SearchResult> => {
+  if (query.repo !== null && !(await isHistoryRepo(query.repo)))
+    return { hits: [], isTruncated: false, kind: classifyQuery(query.text) }
+  return searchCommits(await historyRepos(), query)
+}
+
+const historyTicketSummary = async (
+  hits: CommitHit[],
+  key: string
+): Promise<TicketRepoSummary[]> => {
+  const isValidHit = (hit: CommitHit): boolean =>
+    typeof hit.sha === 'string' && isCommitSha(hit.sha)
+  return ticketSummaries(await historyRepos(), hits.filter(isValidHit), key)
 }
 
 const listWorktrees = async (): Promise<WorktreeEntry[]> => {
@@ -1570,8 +1650,7 @@ const readTailLines = (file: string): string[] => {
   }
 }
 
-const transcriptFile = (id: string): string | null => {
-  const fileId = currentTranscriptId(id, clearedIds)
+const transcriptPathOf = (fileId: string): string | null => {
   try {
     for (const p of readdirSync(projectsDir())) {
       const f = joinPath(projectsDir(), p, `${fileId}.jsonl`)
@@ -1582,6 +1661,175 @@ const transcriptFile = (id: string): string | null => {
   }
   return null
 }
+
+const transcriptFile = (id: string): string | null => transcriptPathOf(currentTranscriptId(id, clearedIds))
+
+const SUBAGENT_TRANSCRIPT = /^agent-.+\.jsonl$/
+
+const sessionTranscriptFiles = (id: string): string[] => {
+  const withSubagents = (fileId: string): string[] => {
+    const file = transcriptPathOf(fileId)
+    if (!file) return []
+    const dir = joinPath(dirname(file), fileId, 'subagents')
+    const isSubagentFile = (name: string): boolean => SUBAGENT_TRANSCRIPT.test(name)
+    const toPath = (name: string): string => joinPath(dir, name)
+    try {
+      return [file, ...readdirSync(dir).filter(isSubagentFile).map(toPath)]
+    } catch {
+      return [file]
+    }
+  }
+  return [...new Set([id, currentTranscriptId(id, clearedIds)])].flatMap(withSubagents)
+}
+
+const ticketEditScanner = createEditScanner()
+
+const isGitRootDir = (dir: string): boolean => existsSync(joinPath(dir, '.git'))
+
+const isExistingPath = (path: string): boolean => existsSync(path)
+
+const repoRootAt = (path: string): string | null => repoRootOf(path, isGitRootDir, isExistingPath)
+
+const taskPathIn = (root: string, path: string): string | null => {
+  const rel = relativePath(root, path)
+  if (!rel || /^\.\.([\\/]|$)/.test(rel) || isAbsolute(rel)) return null
+  return rel.replace(/\\/g, '/')
+}
+
+const distinctFolders = (paths: string[]): string[] => {
+  const folders: string[] = []
+  const addFolder = (path: string): void => {
+    const isSame = (folder: string): boolean => sameFolder(folder, path)
+    if (!folders.some(isSame)) folders.push(path)
+  }
+  paths.forEach(addFolder)
+  return folders
+}
+
+const sessionRepoRoots = (ids: string[]): string[] => {
+  const isWanted = (s: Session): boolean => ids.includes(s.id)
+  const rootOf = (s: Session): string | null =>
+    s.projectPath && existsSync(s.projectPath) ? repoRootAt(s.projectPath) : null
+  const isRoot = (root: string | null): root is string => root !== null
+  return distinctFolders(lastSessions.filter(isWanted).map(rootOf).filter(isRoot))
+}
+
+const editCandidateOf = (path: string): RepoCandidate[] => {
+  const root = repoRootAt(path)
+  const taskPath = root ? taskPathIn(root, path) : null
+  return root && taskPath ? [{ path: root, branch: null, isManual: false, taskPaths: [taskPath] }] : []
+}
+
+const ticketWorktreeCandidates = async (roots: string[], ticket: string): Promise<RepoCandidate[]> => {
+  const toCandidate = (worktree: { path: string; branch: string }): RepoCandidate => ({
+    path: resolvePath(worktree.path),
+    branch: worktree.branch,
+    isManual: false,
+    taskPaths: []
+  })
+  const listAt = async (root: string): Promise<RepoCandidate[]> => {
+    const res = await runGit(root, ['worktree', 'list', '--porcelain'])
+    return res.isOk ? ticketWorktrees(res.out, ticket).map(toCandidate) : []
+  }
+  return (await Promise.all(roots.map(listAt))).flat()
+}
+
+const repoBranch = async (path: string): Promise<string | null> => {
+  const res = await runGit(path, ['rev-parse', '--abbrev-ref', 'HEAD'])
+  const branch = res.isOk ? res.out.trim() : ''
+  return branch && branch !== 'HEAD' ? branch : null
+}
+
+const repoChangeCount = async (path: string): Promise<number> => {
+  try {
+    const { base } = await diffBase(path)
+    const run = (args: string[]): Promise<{ isOk: boolean; out: string }> => runGit(path, args)
+    return await changeCount(run, base)
+  } catch {
+    return 0
+  }
+}
+
+const discoverTicketRepos = async (ticket: string, sessionIds: string[]): Promise<TicketRepo[]> => {
+  const sessionRoots = sessionRepoRoots(sessionIds)
+  const scanFile = (file: string): Promise<string[]> => ticketEditScanner.scan(file)
+  const edited = (await Promise.all(sessionIds.flatMap(sessionTranscriptFiles).map(scanFile))).flat()
+  const editCandidates = [...new Set(edited)].flatMap(editCandidateOf)
+  const pathOf = (item: { path: string }): string => item.path
+  const roots = distinctFolders([...sessionRoots, ...editCandidates.map(pathOf), ...appState.settings.projects.map(pathOf)])
+  const worktrees = await ticketWorktreeCandidates(roots, ticket)
+  const pruned = pruneTicketRepos(appState, isExistingPath)
+  if (pruned !== appState) {
+    appState = pruned
+    saveState(statePath, appState)
+  }
+  const toSessionCandidate = (path: string): RepoCandidate => ({ path, branch: null, isManual: false, taskPaths: [] })
+  const merged = mergeRepos(
+    [...sessionRoots.map(toSessionCandidate), ...editCandidates, ...worktrees],
+    appState.ticketRepos[ticket] ?? [],
+    appState.ticketReposHidden[ticket] ?? []
+  )
+  const branches = await Promise.all(merged.map(pathOf).map(repoBranch))
+  const withBranch = (repo: RepoCandidate, index: number): RepoCandidate => ({ ...repo, branch: branches[index] })
+  const repos = merged.map(withBranch)
+  const labels = labelRepos(repos)
+  const toTicketRepo = async (repo: RepoCandidate, index: number): Promise<TicketRepo> => {
+    const isOnTicketBranch = isTicketBranch(repo.branch, ticket)
+    const isSameFolder = (root: string): boolean => sameFolder(root, repo.path)
+    const isCounted = isOnTicketBranch || sessionRoots.some(isSameFolder)
+    return {
+      path: repo.path,
+      label: labels[index],
+      branch: repo.branch,
+      isTicketBranch: isOnTicketBranch,
+      isManual: repo.isManual,
+      count: isCounted ? await repoChangeCount(repo.path) : repo.taskPaths.length,
+      taskPaths: markedTaskPaths(repo, sessionRoots)
+    }
+  }
+  return Promise.all(repos.map(toTicketRepo))
+}
+
+const noTicketRepos = (): TicketRepo[] => []
+
+const onTicketRepos = (_e: Electron.IpcMainInvokeEvent, ticket: string, sessionIds: string[]): Promise<TicketRepo[]> =>
+  ticket && Array.isArray(sessionIds)
+    ? discoverTicketRepos(ticket, sessionIds).catch(noTicketRepos)
+    : Promise.resolve([])
+
+const TICKET_REPO_ACTIONS = ['remove', 'hide', 'unhide']
+
+const onTicketRepoChange = (
+  _e: Electron.IpcMainInvokeEvent,
+  ticket: string,
+  path: string,
+  action: 'remove' | 'hide' | 'unhide'
+): void => {
+  if (!ticket || !path || !TICKET_REPO_ACTIONS.includes(action)) return
+  const next = applyTicketRepo(appState, ticket, path, action)
+  if (next === appState) return
+  appState = next
+  saveState(statePath, appState)
+}
+
+const onTicketRepoAdd = async (e: Electron.IpcMainInvokeEvent, ticket: string): Promise<boolean> => {
+  if (!ticket) return false
+  const parent = BrowserWindow.fromWebContents(e.sender)
+  const options = { title: 'Choose the repository folder', properties: ['openDirectory' as const] }
+  const picked = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
+  const folder = picked.canceled ? null : (picked.filePaths[0] ?? null)
+  const root = folder ? repoRootAt(folder) : null
+  if (!root) return false
+  const next = applyTicketRepo(appState, ticket, root, 'add')
+  if (next !== appState) {
+    appState = next
+    saveState(statePath, appState)
+  }
+  return true
+}
+
+const onTicketReposHidden = (_e: Electron.IpcMainInvokeEvent, ticket: string): string[] =>
+  (ticket && appState.ticketReposHidden[ticket]) || []
 
 const sessionQuestion = (id: string): string | null => {
   const f = transcriptFile(id)
@@ -2877,6 +3125,25 @@ const promptSession = async (body: Record<string, unknown>): Promise<unknown> =>
   return sendPrompt(target.id, text, isStillIdle)
 }
 
+const attachTicket = async (body: Record<string, unknown>): Promise<unknown> => {
+  const ticketOf = (id: string): string | null => sessionById(id)?.ticket ?? null
+  const withTicket = (row: SessionEventInput): { id: string; label: string; ticket: string | null } => ({ id: row.id, label: row.label, ticket: ticketOf(row.id) })
+  const idOf = (s: { id: string }): string => s.id
+  const decided = decideTicketAttach(
+    { session: asString(body.session), key: asString(body.key), isForced: body.force === true },
+    dispatchableSessions().map(withTicket),
+    followLinks,
+    lastSessions.map(idOf)
+  )
+  if ('error' in decided) return decided
+  const { sessionId, key, isUnchanged } = decided
+  appState = applyTicketOverride(appState, sessionId, key)
+  saveState(statePath, appState)
+  if (!appState.jira[key]) await fetchTickets([key])
+  void pushSessions()
+  return { session: sessionId.slice(0, 8), ticket: key, title: appState.jira[key]?.summary ?? null, status: appState.jira[key]?.status ?? null, isUnchanged }
+}
+
 const dispatcherRefusal = (job: Job, reason: string): { error: string } => {
   logJob(job.id, `dispatcher refused: ${reason}`)
   return { error: reason }
@@ -2925,6 +3192,7 @@ const bridgeRoutes = {
     logJob(job.id, 'dispatcher prompt sent')
     return { error: null }
   },
+  '/ticket': attachTicket,
   '/start': async (body: Record<string, unknown>): Promise<unknown> => {
     const asked = asString(body.ticket).toUpperCase()
     const isAsked = (t: JiraTicket): boolean => t.key === asked
@@ -3059,12 +3327,16 @@ let hostIdleSince: Record<string, number> = {}
 const closeIdleHosts = async (): Promise<void> => {
   const chromeKeys = await Promise.all(Object.keys(appState.chromePorts).map(async (key) => ((await isChromeDebugUp(chromePortFor(key))) ? key : null)))
   const openKeys = [...new Set([...servers.keys(), ...chromeKeys.filter((k): k is string => !!k)])]
-  const liveSessions = lastSessions.filter((s) => s.isLive)
+  const liveSessions = lastSessions.filter((s) => s.isLive && (s.status === 'working' || s.status === 'waiting'))
   const mrTickets = mrTicketMap()
   const mrTicketOf = (key: string): string | undefined => mrItems.find((m) => `MR-${m.iid}` === key)?.ticket?.toUpperCase() ?? mrTickets.get(key)
-  const sessionKeys = liveSessions.flatMap((s) => [s.ticket?.toUpperCase(), s.projectPath ? ticketFromPath(s.projectPath) : null])
-  const mrKeys = Object.entries(appState.mrSessions).filter(([, id]) => liveSessions.some((s) => s.id === id)).map(([key]) => key)
-  const liveKeys = [...sessionKeys, ...mrKeys].filter((k): k is string => !!k)
+  const viewed = viewingSessionId ? sessionById(viewingSessionId) : undefined
+  const keysOf = (s: Session): (string | null | undefined)[] => [s.ticket?.toUpperCase(), s.projectPath ? ticketFromPath(s.projectPath) : null]
+  const sessionKeys = [...liveSessions, ...(viewed ? [viewed] : [])].flatMap(keysOf)
+  const mrKeys = Object.entries(appState.mrSessions).filter(([, id]) => liveSessions.some((s) => s.id === id) || id === viewed?.id).map(([key]) => key)
+  const isKeyChromeInUse = async (key: string): Promise<string | null> => (isChromeInUse(await probeChromePages(chromePortFor(key)), Date.now()) ? key : null)
+  const chromeInUseKeys = await Promise.all(chromeKeys.filter((k): k is string => !!k).map(isKeyChromeInUse))
+  const liveKeys = [...sessionKeys, ...mrKeys, ...chromeInUseKeys].filter((k): k is string => !!k)
   const liveTickets = new Set([...liveKeys, ...liveKeys.map(mrTicketOf).filter((k): k is string => !!k)])
   const since = { ...hostIdleSince }
   for (const [key, server] of servers) if (since[key] !== undefined) since[key] = Math.max(since[key], server.startedAt)
@@ -3116,7 +3388,9 @@ const modeOf = async (id: string): Promise<TerminalMode> =>
   terminalMode({
     isBackground: bgAgents.has(id),
     isLive: sessionById(id)?.isLive ?? false,
-    isAttachedElsewhere: await isAttachedElsewhere(id)
+    isAttachedElsewhere: await isAttachedElsewhere(id),
+    isPrint: printRuns.has(id),
+    isPtyOpen: ptyHost.isOpen(id)
   })
 
 const CANCELLED = { error: 'cancelled' }
@@ -3176,6 +3450,7 @@ const openTerminalNow = async (
   isCurrent: () => boolean,
   { isKeepSize = false, isAttachOnly = false }: OpenOptions
 ): Promise<OpenResult> => {
+  if (isStopping(stoppedAt.get(id), Date.now())) return CANCELLED
   const s = sessionById(id)
   const exe = resolveClaudeExe()
   if (!s) return { error: 'session not found' }
@@ -3293,17 +3568,63 @@ const takeOverInteractive = async (id: string, cols: number, rows: number): Prom
   return openTerminal(id, cols, rows)
 }
 
+const PRINT_KILL_CHECKS = 4
+
+const takeOverPrint = async (id: string, how: string): Promise<{ error: string | null }> => {
+  if (!/^[\w-]+$/.test(id) || (how !== 'now' && how !== 'wait')) return { error: 'bad request' }
+  if (how === 'wait') {
+    pendingTakeOvers.add(id)
+    return { error: null }
+  }
+  const pid = printRuns.get(id)
+  if (pid === undefined) return { error: 'not running' }
+  const s = sessionById(id)
+  const options = {
+    type: 'question' as const,
+    buttons: ['Cancel', 'Stop and take over'],
+    defaultId: 0,
+    cancelId: 0,
+    title: 'Claude Cockpit',
+    message: 'Stop the headless run and take it over?',
+    detail: `${s?.name ?? s?.ticket ?? s?.projectName ?? id}\n\nThe headless run is stopped and the session continues here with its whole conversation. Its current turn stops.`
+  }
+  const parent = dashboardWindow && !dashboardWindow.isDestroyed() ? dashboardWindow : null
+  const answer = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
+  if (answer.response !== 1) return { error: 'cancelled' }
+  await killProcess(pid, true)
+  pendingTakeOvers.add(id)
+  const settle = (resolve: () => void): void => {
+    setTimeout(resolve, 800)
+  }
+  for (let attempt = 0; attempt < PRINT_KILL_CHECKS && pendingTakeOvers.has(id); attempt++) {
+    await new Promise<void>(settle)
+    await refreshAgents()
+  }
+  return { error: null }
+}
+
 const stopBackground = (exe: string, id: string): Promise<boolean> =>
   new Promise((resolve) => {
     execFile(exe, ['stop', id.slice(0, 8)], { windowsHide: true, timeout: 20000 }, (error) => resolve(!error))
   })
 
 const closingIds = new Set<string>()
+const stoppedAt = new Map<string, number>()
 let isSleepTickRunning = false
 
 const stopSession = async (id: string): Promise<{ error: string | null }> => {
+  pendingTakeOvers.delete(id)
+  readyTakeOvers.delete(id)
+  stoppedAt.set(id, Number.POSITIVE_INFINITY)
+  try {
+    return await stopNow(id)
+  } finally {
+    stoppedAt.set(id, Date.now())
+  }
+}
+
+const stopNow = async (id: string): Promise<{ error: string | null }> => {
   openGuard.cancel(id)
-  const isOwnOpen = ptyHost.isOpen(id)
   closeOwnTerminal(id)
   handedToVscode.delete(id)
   const exe = resolveClaudeExe()
@@ -3314,7 +3635,7 @@ const stopSession = async (id: string): Promise<{ error: string | null }> => {
   await refreshAgents()
   await rescanAndPush()
   const isStillRunning = (await Promise.all(launchIdsOf(id, activeLinks).map(runningResumePids))).some((pids) => pids.length)
-  if (isOwnOpen) sendToDashboard('pty-detached', id)
+  sendToDashboard('pty-stopped', id)
   return isStillRunning ? { error: 'The Claude process is still running' } : { error: null }
 }
 
@@ -3646,7 +3967,7 @@ const openDashboard = (): void => {
   loadRenderer(win, 'dashboard')
 }
 
-type FocusTarget = { ticket: string | null; sessionId: string }
+type FocusTarget = { ticket: string | null; sessionId: string; isTakeOver?: boolean }
 let pendingFocus: FocusTarget | null = null
 
 const focusInDashboard = (target: FocusTarget): void => {
@@ -3654,6 +3975,13 @@ const focusInDashboard = (target: FocusTarget): void => {
   if (!isOpen) pendingFocus = target
   openDashboard()
   if (isOpen) dashboardWindow?.webContents.send('focus-session', target)
+}
+
+const handleDueTakeOvers = async (ids: string[]): Promise<void> => {
+  for (const id of ids) focusInDashboard({ ticket: sessionById(id)?.ticket ?? null, sessionId: id, isTakeOver: true })
+  await markReadyAfter(ids, readyTakeOvers, rescanAndPush, Date.now)
+  const isOpen = !!dashboardWindow && !dashboardWindow.isDestroyed()
+  if (isOpen) for (const id of ids) dashboardWindow?.webContents.send('print-take-over-due', id)
 }
 
 let launcherWindow: BrowserWindow | null = null
@@ -4042,6 +4370,15 @@ if (!app.requestSingleInstanceLock()) {
     saveState(statePath, appState)
     void pushSessions()
   })
+  ipcMain.handle('session-pin-side', (_e, id: string, key: string) => {
+    if (!id) return { error: 'no session' }
+    if (!isTicketKey(key)) return { error: `${key} is not a ticket key` }
+    const sideRuns = appState.sideRuns.includes(id) ? appState.sideRuns : [...appState.sideRuns, id]
+    appState = { ...applyTicketOverride(appState, id, key), sideRuns }
+    saveState(statePath, appState)
+    void pushSessions()
+    return { error: null }
+  })
   ipcMain.on('session-menu', (_e, s) => {
     if (!s?.id) return
     if (Date.now() - menuClosedAt < 300) return
@@ -4157,11 +4494,46 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.handle('ide-search', (_e, cwd: string, query: string, scope: string, isWord: boolean) => ideSearch(cwd, query, scope, isWord))
   ipcMain.handle('ide-status', (_e, cwd: string) => ideStatus(cwd))
   ipcMain.handle('ide-changes', (_e, cwd: string) => ideChanges(cwd))
+  ipcMain.handle('ticket-repos', onTicketRepos)
+  ipcMain.handle('ticket-repo-change', onTicketRepoChange)
+  ipcMain.handle('ticket-repo-add', onTicketRepoAdd)
+  ipcMain.handle('ticket-repos-hidden', onTicketReposHidden)
   ipcMain.handle('ide-ref-changes', (_e, cwd: string, source: string, target: string, isPushedOnly?: boolean) => ideRefChanges(cwd, source, target, isPushedOnly === true))
   ipcMain.handle('ide-ref-read', (_e, cwd: string, source: string, target: string, rel: string, isBase: boolean) =>
     ideReadRef(cwd, source, target, rel, isBase)
   )
   ipcMain.handle('ide-ref-files', (_e, cwd: string, source: string) => ideRefFiles(cwd, source))
+  ipcMain.handle('ide-commit-changes', async (_e, cwd: string, sha: string) =>
+    (await isHistoryCommit(cwd, sha))
+      ? ideCommitChanges(cwd, sha)
+      : { branch: '', target: '', base: '', files: [], isReadOnly: true }
+  )
+  ipcMain.handle(
+    'ide-commit-read',
+    async (_e, cwd: string, sha: string, rel: string, isBase: boolean) =>
+      (await isHistoryCommit(cwd, sha)) ? ideReadCommit(cwd, sha, rel, isBase === true) : null
+  )
+  ipcMain.handle('ide-commit-files', async (_e, cwd: string, sha: string) =>
+    (await isHistoryCommit(cwd, sha)) ? ideCommitFiles(cwd, sha) : []
+  )
+  ipcMain.handle('history-repos', () => refreshHistoryRepos())
+  ipcMain.handle('history-search', (_e, query: HistoryQuery) => searchHistory(query))
+  ipcMain.handle('history-authors', async (_e, since: HistorySince) =>
+    listAuthors(await historyRepos(), since)
+  )
+  ipcMain.handle('history-containment', async (_e, repo: string, sha: string, isDeep: boolean) =>
+    (await isHistoryCommit(repo, sha)) ? containment(repo, sha, isDeep === true) : []
+  )
+  ipcMain.handle('history-commit-body', async (_e, repo: string, sha: string) =>
+    (await isHistoryCommit(repo, sha)) ? commitBody(repo, sha) : ''
+  )
+  ipcMain.handle('history-ticket-summary', (_e, hits: CommitHit[], key: string) =>
+    historyTicketSummary(hits, key)
+  )
+  ipcMain.handle('history-freshness', async () => freshness(await historyRepos()))
+  ipcMain.handle('history-fetch', async (_e, isForced: boolean) =>
+    fetchRepos(await historyRepos(), isForced === true)
+  )
   ipcMain.handle('explain-doc', (_e, key: string) => findExplainFile(key))
   ipcMain.handle('agent-tree', async () => {
     const live = new Set(lastSessions.filter((s) => s.isLive).map((s) => s.id))
@@ -4169,6 +4541,17 @@ if (!app.requestSingleInstanceLock()) {
     return groups.map((g) => ({ ...g, sessionId: clearedIds.get(g.sessionId) ?? g.sessionId }))
   })
   ipcMain.handle('agent-run', (_e, sessionId: string, agentId: string) => readAgentRun(projectsDir(), sessionId, agentId))
+  ipcMain.handle('session-steps', async (_e, id: string) => ({
+    steps: /^[\w-]+$/.test(id) ? await readSessionSteps(transcriptFile(id)) : [],
+    isRunning: printRuns.has(id)
+  }))
+  ipcMain.handle('print-take-over', (_e, id: string, how: string) => takeOverPrint(id, how))
+  ipcMain.handle('print-take-over-cancel', (_e, id: string) => {
+    pendingTakeOvers.delete(id)
+    readyTakeOvers.delete(id)
+  })
+  ipcMain.handle('print-take-over-consume', (_e, id: string) => /^[\w-]+$/.test(id) && consumeReady(readyTakeOvers, id, Date.now()))
+  ipcMain.handle('print-take-over-pending', (_e, id: string) => pendingTakeOvers.has(id))
   ipcMain.handle('explain-start', (_e, key: string, cwd: string, sourceSessionId: string | null) =>
     startExplain(key, cwd, sourceSessionId)
   )
@@ -4657,12 +5040,19 @@ ${text.length > 600 ? `${text.slice(0, 600)}…` : text}` : line
     const sessionRoots = repoRoots(lastSessions).filter(isUnlisted)
     const toTicketKey = (t: { key: string }): string => t.key
     const keys = new Set([...myTasks.tickets.map(toTicketKey), ...Object.keys(appState.jira)])
+    const roots = [...projectRoots, ...sessionRoots]
     const byTicket: Record<string, string> = {}
+    const hintByTicket: Record<string, string> = {}
     for (const key of keys) {
       const path = repoForTicket(key)
-      if (path) byTicket[key] = path
+      if (path) {
+        byTicket[key] = path
+        continue
+      }
+      const hint = hintRepo(key, ticketTitle(key), roots)
+      if (hint) hintByTicket[key] = hint
     }
-    e.returnValue = { roots: [...projectRoots, ...sessionRoots], byTicket }
+    e.returnValue = { roots, byTicket, hintByTicket }
   })
   ipcMain.handle('pick-repo', async (e) => {
     const parent = BrowserWindow.fromWebContents(e.sender)

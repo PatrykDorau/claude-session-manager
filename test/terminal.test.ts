@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { terminalMode, attachArgs, resumeBackgroundArgs, pasteInput, STOP_TURN, createOpenGuard, runOpen, NOT_ATTACHABLE, isHandedOff, attachStep } from '../src/main/terminal/terminal'
+import { terminalMode, attachArgs, resumeBackgroundArgs, pasteInput, STOP_TURN, createOpenGuard, runOpen, NOT_ATTACHABLE, isHandedOff, isStopping, STOP_GRACE_MS, attachStep } from '../src/main/terminal/terminal'
 
 describe('attachStep', () => {
   it('spawns an attach client only when no pty is open', () => {
@@ -18,16 +18,16 @@ describe('attachStep', () => {
 
 describe('terminalMode', () => {
   it('attaches a background session that nobody else is attached to', () => {
-    expect(terminalMode({ isBackground: true, isLive: true, isAttachedElsewhere: false })).toBe('attach')
+    expect(terminalMode({ isBackground: true, isLive: true, isAttachedElsewhere: false, isPrint: false, isPtyOpen: false })).toBe('attach')
   })
   it('does not attach twice when the session is attached elsewhere', () => {
-    expect(terminalMode({ isBackground: true, isLive: true, isAttachedElsewhere: true })).toBe('elsewhere')
+    expect(terminalMode({ isBackground: true, isLive: true, isAttachedElsewhere: true, isPrint: false, isPtyOpen: false })).toBe('elsewhere')
   })
   it('leaves a live interactive session to another terminal', () => {
-    expect(terminalMode({ isBackground: false, isLive: true, isAttachedElsewhere: false })).toBe('external')
+    expect(terminalMode({ isBackground: false, isLive: true, isAttachedElsewhere: false, isPrint: false, isPtyOpen: false })).toBe('external')
   })
   it('offers to resume a closed session', () => {
-    expect(terminalMode({ isBackground: false, isLive: false, isAttachedElsewhere: false })).toBe('resume')
+    expect(terminalMode({ isBackground: false, isLive: false, isAttachedElsewhere: false, isPrint: false, isPtyOpen: false })).toBe('resume')
   })
 })
 
@@ -109,5 +109,14 @@ describe('isHandedOff', () => {
     expect(isHandedOff(1000, 50000)).toBe(true)
     expect(isHandedOff(1000, 62000)).toBe(false)
     expect(isHandedOff(undefined, 5000)).toBe(false)
+  })
+})
+
+describe('isStopping', () => {
+  it('blocks opening while the stop runs and for the grace period after it', () => {
+    expect(isStopping(Number.POSITIVE_INFINITY, 5000)).toBe(true)
+    expect(isStopping(1000, 1000 + STOP_GRACE_MS - 1)).toBe(true)
+    expect(isStopping(1000, 1000 + STOP_GRACE_MS)).toBe(false)
+    expect(isStopping(undefined, 5000)).toBe(false)
   })
 })

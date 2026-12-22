@@ -3,6 +3,7 @@ import type { PendingPrompt, PendingTool, Status } from '../../renderer/src/type
 import { answerKeystrokes, type PromptAnswer } from '../sessions/answerkeys'
 import { isForbiddenDispatcherQuestion, isForbiddenPrompt, isForbiddenRequest } from './guard'
 import { JUDGEABLE_TOOLS, allowedKeys, isPlainObject } from './judge'
+import { isTicketKey } from '../tasks/ticket'
 import { PERMISSION_KEYS } from '../../renderer/src/dashboard/sessions/inbox'
 
 export interface DispatchOption {
@@ -83,6 +84,39 @@ export const findSessionRef = <T extends { id: string; label: string }>(rows: T[
   if (byId.length === 1) return byId[0]
   const byLabel = rows.filter(isLabelMatch)
   return byLabel.length === 1 ? byLabel[0] : null
+}
+
+export type TicketAttach = { error: string } | { sessionId: string; key: string; isUnchanged: boolean }
+
+export const decideTicketAttach = (
+  input: { session: string; key: string; isForced: boolean },
+  rows: { id: string; label: string; ticket: string | null }[],
+  links: Map<string, string>,
+  allIds: string[]
+): TicketAttach => {
+  const key = input.key.trim().toUpperCase()
+  if (!isTicketKey(key)) return { error: `${input.key} is not a ticket key` }
+  const wanted = input.session.trim().toLowerCase()
+  const byRef = findSessionRef(rows, input.session)
+  const isWantedPrefix = (id: string): boolean => wanted.length >= MIN_ID_REF && id.toLowerCase().startsWith(wanted)
+  const continued = byRef ? [] : allIds.filter(isWantedPrefix)
+  const followedId = (): string | null => {
+    let id = continued[0]
+    const seen = new Set<string>()
+    while (links.has(id) && !seen.has(id)) {
+      seen.add(id)
+      id = links.get(id) as string
+    }
+    return id
+  }
+  const isFollowed = (row: { id: string }): boolean => row.id === followedId()
+  const target = byRef ?? (continued.length === 1 ? rows.find(isFollowed) ?? null : null)
+  if (!target) return { error: 'unknown or ambiguous session' }
+  const isUnchanged = target.ticket === key
+  if (target.ticket && !isUnchanged && !input.isForced) {
+    return { error: `session already has ticket ${target.ticket}; pass force to replace it` }
+  }
+  return { sessionId: target.id, key, isUnchanged }
 }
 
 export const OPAQUE_PROMPT_TEXT = 'opaque: open the session'

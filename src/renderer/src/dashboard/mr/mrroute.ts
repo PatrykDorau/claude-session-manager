@@ -1,6 +1,6 @@
 import type { MrRow } from '../../types'
 
-export type TicketTab = 'work' | 'mr' | 'server' | 'ticket'
+export type TicketTab = 'work' | 'mr' | 'server' | 'ticket' | 'docs'
 
 export interface TabRequest {
   key: string

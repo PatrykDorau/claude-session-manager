@@ -37,11 +37,11 @@ const emit = defineEmits<{
 }>()
 
 const TABS: { key: CoordinatorTab; label: string }[] = [
-  { key: 'coordinator', label: 'Coordinator' },
-  { key: 'sessions', label: 'Sessions' }
+  { key: 'sessions', label: 'Sessions' },
+  { key: 'coordinator', label: 'Coordinator' }
 ]
 
-const tab = ref<CoordinatorTab>('coordinator')
+const tab = ref<CoordinatorTab>('sessions')
 const selectedId = ref<string | null>(null)
 const notice = ref<string | null>(null)
 

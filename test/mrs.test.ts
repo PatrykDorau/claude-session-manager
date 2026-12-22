@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { filterMrs, reviewLabel, findReviewSession, findWorkSession, findAddressSession, findMineSession, mergeHint, groupMrs, mrMark, mergedLast } from '../src/renderer/src/dashboard/mr/mrs'
+import { filterMrs, reviewLabel, findReviewSession, findWorkSession, findAddressSession, findMineSession, mergeHint, isMergeChecking, groupMrs, mrMark, mergedLast } from '../src/renderer/src/dashboard/mr/mrs'
 import type { MrRow, Session } from '../src/renderer/src/types'
 
 describe('approvals filter and marks', () => {
@@ -110,6 +110,15 @@ describe('mergeHint', () => {
     expect(mergeHint('discussions_not_resolved')).toEqual({ text: 'All threads must be resolved', isReady: false })
     expect(mergeHint('need_rebase')).toEqual({ text: 'Needs a rebase onto the target branch', isReady: false })
     expect(mergeHint('something_new')).toEqual({ text: 'GitLab: something new', isReady: false })
+  })
+})
+
+describe('isMergeChecking', () => {
+  it('is true while GitLab still works out whether it can merge', () => {
+    expect(['checking', 'unchecked', 'preparing', 'approvals_syncing'].every(isMergeChecking)).toBe(true)
+  })
+  it('is false once GitLab has an answer', () => {
+    expect(['mergeable', 'need_rebase', 'ci_still_running', ''].some(isMergeChecking)).toBe(false)
   })
 })
 

@@ -6,8 +6,11 @@ import { isQuickExit } from '../dashboard'
 import { missingFolderText } from './missingfolder'
 import { acquireTerminal, releaseTerminal, showTerminalIn, startHeartbeat, syncPtySize } from './terminalpool'
 import { RECONNECT_LIMIT_MS } from './reconnect'
+import { subscribePrintDue } from './printdue'
+import { MODE_SETTLE_MS, isModeSettling, isTakeOverOpenable } from './printpoll'
+import PrintRunView from './PrintRunView.vue'
 
-const props = defineProps<{ sessionId: string; projectName: string; isAutoResume?: boolean; sleptAt?: number | null }>()
+const props = defineProps<{ sessionId: string; projectName: string; isAutoResume?: boolean; sleptAt?: number | null; isSideRun?: boolean }>()
 const emit = defineEmits<{ mode: [mode: TerminalMode | null]; exited: []; focusVscode: [] }>()
 
 const mode = ref<TerminalMode | null>(null)
@@ -78,6 +81,13 @@ const onDetach = (): void => {
   void attachWhenVisible()
 }
 shared.onDetach.add(onDetach)
+const onStop = (): void => {
+  if (retryTimer) clearTimeout(retryTimer)
+  retryTimer = null
+  setMode('resume')
+  void loadDetail()
+}
+shared.onStop.add(onStop)
 const onAttach = async (): Promise<void> => {
   error.value = null
   endedCode.value = null
@@ -243,6 +253,38 @@ const loadDetail = async (): Promise<void> => {
   detail.value = await window.api.getSessionDetail(props.sessionId)
 }
 
+const resumeIfTakeOverDue = async (): Promise<boolean> => {
+  if (!(await window.api.consumePrintTakeOver(props.sessionId))) return false
+  await resumeHere()
+  return true
+}
+let settleTimer: ReturnType<typeof setTimeout> | null = null
+let isUnmounted = false
+const settlePrintMode = async (attempt: number): Promise<void> => {
+  settleTimer = null
+  if (mode.value !== 'print') return
+  const next = await window.api.terminalMode(props.sessionId)
+  if (isUnmounted || mode.value !== 'print') return
+  if (isModeSettling(next, attempt)) {
+    const retry = (): void => {
+      void settlePrintMode(attempt + 1)
+    }
+    settleTimer = setTimeout(retry, MODE_SETTLE_MS)
+    return
+  }
+  if (isTakeOverOpenable(next) && (await resumeIfTakeOverDue())) return
+  if (next === 'print' || mode.value !== 'print') return
+  setMode(next)
+  await loadDetail()
+}
+const onPrintFinished = (): void => {
+  void settlePrintMode(0)
+}
+const runTakeOverDue = (): void => {
+  void resumeIfTakeOverDue()
+}
+const unsubscribePrintDue = subscribePrintDue(props.sessionId, runTakeOverDue)
+
 onMounted(async () => {
   startHeartbeat()
   document.addEventListener('visibilitychange', attachWhenVisible)
@@ -251,6 +293,7 @@ onMounted(async () => {
     await createTerminal()
     return
   }
+  if (await resumeIfTakeOverDue()) return
   const initial = await window.api.terminalMode(props.sessionId)
   if (initial === 'attach') {
     mode.value = 'attach'
@@ -271,14 +314,18 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  isUnmounted = true
   document.removeEventListener('visibilitychange', attachWhenVisible)
+  unsubscribePrintDue()
   observer?.disconnect()
   if (fitTimer) clearTimeout(fitTimer)
   if (retryTimer) clearTimeout(retryTimer)
+  if (settleTimer) clearTimeout(settleTimer)
   if (reconnectTimer) clearTimeout(reconnectTimer)
   shared.onReconnect.delete(onReconnect)
   shared.onExit.delete(onExit)
   shared.onDetach.delete(onDetach)
+  shared.onStop.delete(onStop)
   shared.onAttach.delete(onAttach)
   releaseTerminal(props.sessionId)
 })
@@ -300,7 +347,9 @@ onBeforeUnmount(() => {
       </span>
     </div>
 
-    <div v-if="mode && mode !== 'attach'" class="idle">
+    <PrintRunView v-if="mode === 'print'" :session-id="sessionId" :is-side-run="isSideRun" @finished="onPrintFinished" />
+
+    <div v-if="mode && mode !== 'attach' && mode !== 'print'" class="idle">
       <div class="card">
         <div class="prompt">
           <span class="dollar">$</span>

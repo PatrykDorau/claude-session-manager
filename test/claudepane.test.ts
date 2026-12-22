@@ -8,6 +8,7 @@ describe('claudePaneMode', () => {
     expect(claudePaneMode('work', flags)).toBe('pane')
     expect(claudePaneMode('server', flags)).toBe('pane')
     expect(claudePaneMode('ticket', { isMrCollapsed: true })).toBe('pane')
+    expect(claudePaneMode('docs', { isMrCollapsed: true })).toBe('pane')
   })
 
   it('shows the strip on the Work tab when Claude is minimized there', () => {

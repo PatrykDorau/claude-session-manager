@@ -2,7 +2,7 @@ import type { Terminal } from '@xterm/xterm'
 
 const SEND_QUEUED = '\x18'
 
-export const attachClipboard = (term: Terminal, host: HTMLElement): void => {
+export const attachClipboard = (term: Terminal, host: HTMLElement, onRefit?: () => void): void => {
   const paste = (): void => {
     const text = window.api.readClipboard()
     if (text) term.paste(text)
@@ -30,6 +30,7 @@ export const attachClipboard = (term: Terminal, host: HTMLElement): void => {
       e.preventDefault()
       return false
     }
+    if (key === 'l' && !e.shiftKey) onRefit?.()
     return true
   })
   host.addEventListener('contextmenu', (e) => {

@@ -36,22 +36,26 @@ const openThreads = computed(() => props.mr?.openThreads ?? 0)
       <slot name="ticket-key">
         <span class="key">{{ ticketKey }}</span>
       </slot>
-      <span v-if="session" class="stage" :class="stage.tone"><Icon :name="stage.icon" :size="11" />{{ stage.label }}</span>
       <span v-if="title.tag" class="tag">{{ title.tag }}</span>
       <slot name="top" />
-      <span v-if="isPinned || $slots.marks" class="marks">
-        <Icon v-if="isPinned" class="pin-mark" name="dashboard" :size="11" title="Pinned" />
-        <slot name="marks" />
-      </span>
     </div>
-    <div v-if="mr" class="mrinfo" :class="{ attn: openThreads > 0 }" :title="mrTitle ?? 'Open the merge request'" @click.stop="emit('open-mr', mr.key)">
-      <Icon name="pr" :size="12" />!{{ mr.iid }}
-      <span v-if="mr.isDraft" class="dr">Draft</span>
-      <span v-if="openThreads > 0" class="thr" title="Unresolved threads"><Icon name="message" :size="11" />{{ openThreads }}</span>
-      <span v-if="mr.approvals" class="ap" :class="{ ok: mr.approvals >= 2 }"><Icon name="check" :size="11" />{{ mr.approvals }}</span>
+    <span v-if="isPinned || $slots.marks" class="marks">
+      <Icon v-if="isPinned" class="pin-mark" name="dashboard" :size="11" title="Pinned" />
+      <slot name="marks" />
+    </span>
+    <div v-if="session || mr || $slots.chips" class="info">
+      <span v-if="session" class="stage" :class="stage.tone"><Icon :name="stage.icon" :size="11" />{{ stage.label }}</span>
+      <div v-if="mr" class="mrinfo" :class="{ attn: openThreads > 0 }" :title="mrTitle ?? 'Open the merge request'" @click.stop="emit('open-mr', mr.key)">
+        <Icon name="pr" :size="12" />!{{ mr.iid }}
+        <span v-if="mr.isDraft" class="dr">Draft</span>
+        <span v-if="openThreads > 0" class="thr" title="Unresolved threads"><Icon name="message" :size="11" />{{ openThreads }}</span>
+        <span v-if="mr.approvals" class="ap" :class="{ ok: mr.approvals >= 2 }"><Icon name="check" :size="11" />{{ mr.approvals }}</span>
+      </div>
+      <slot name="chips" />
     </div>
-    <slot name="chips" />
-    <slot name="actions" />
+    <div v-if="$slots.actions" class="acts">
+      <slot name="actions" />
+    </div>
   </article>
 </template>
 
@@ -64,6 +68,14 @@ const openThreads = computed(() => props.mr?.openThreads ?? 0)
   border: 1px solid var(--line);
   border-radius: 9px;
   outline: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'title title'
+    'ident pill'
+    'info info'
+    'acts acts';
+  grid-template-rows: auto;
 }
 .tile:hover {
   border-color: var(--line-3);
@@ -91,6 +103,7 @@ const openThreads = computed(() => props.mr?.openThreads ?? 0)
   background: var(--accent);
 }
 .top {
+  grid-area: ident;
   display: flex;
   flex-wrap: wrap;
   row-gap: 4px;
@@ -118,11 +131,25 @@ const openThreads = computed(() => props.mr?.openThreads ?? 0)
   color: var(--accent);
 }
 .marks {
-  flex: none;
+  grid-area: pill;
   display: inline-flex;
   align-items: center;
+  justify-self: end;
   gap: 8px;
-  margin-left: auto;
+  margin: 8px 0 0 8px;
+}
+.info {
+  grid-area: info;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  margin-top: 7px;
+}
+.acts {
+  grid-area: acts;
+  min-width: 0;
 }
 .corner-mark {
   position: absolute;
@@ -154,6 +181,7 @@ const openThreads = computed(() => props.mr?.openThreads ?? 0)
   color: var(--ok);
 }
 .summary {
+  grid-area: title;
   margin: 0;
   font: 500 13.5px/1.4 var(--font-ui);
   color: var(--text);
@@ -170,8 +198,8 @@ const openThreads = computed(() => props.mr?.openThreads ?? 0)
   cursor: pointer;
   display: inline-flex;
   align-items: center;
+  flex: none;
   gap: 6px;
-  margin-top: 7px;
   padding: 1px 8px;
   font: 600 11.5px/18px var(--font-ui);
   color: var(--text-3);

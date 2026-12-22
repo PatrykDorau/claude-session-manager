@@ -3,6 +3,7 @@ import type {
   MissingFolder,
   CloseCandidate,
   BranchChanges,
+  TicketRepo,
   ChangedFile,
   DevServer,
   ExplainFile,
@@ -26,6 +27,16 @@ import type {
   WorktreeRow,
   WorktreeEntry,
   WorktreeStatus
+} from '../renderer/src/types'
+import type {
+  CommitHit,
+  Freshness,
+  HistoryQuery,
+  HistorySince,
+  LineContainment,
+  RepoInfo,
+  SearchResult,
+  TicketRepoSummary
 } from '../renderer/src/types'
 import type { DayResult } from '../main/insights/timesheet'
 import type { Routine, NewRoutine } from '../main/orchestrator/routines'
@@ -70,7 +81,7 @@ declare global {
       setRoutineEnabled: (id: string, isEnabled: boolean) => Promise<{ error: string | null; sessionId?: string }>
       openTaskCode: (key: string) => void
       openTaskClaude: (key: string, termId: string, cols: number, rows: number) => Promise<{ error: string | null }>
-      getTaskRepos: () => { roots: { path: string; name: string }[]; byTicket: Record<string, string> }
+      getTaskRepos: () => { roots: { path: string; name: string }[]; byTicket: Record<string, string>; hintByTicket: Record<string, string> }
       pickRepo: () => Promise<{ repo: { path: string; name: string } | null; error: string | null }>
       getVscodeLayout: () => VscodeProfile[]
       applyVscodeLayout: () => VscodeProfile[]
@@ -142,13 +153,14 @@ declare global {
         input: string
       ) => Promise<{ configured: boolean; status: string | null; code: string | null }>
       setTicket: (id: string, value: string | null) => void
+      pinSideRun: (id: string, key: string) => Promise<{ error: string | null }>
       onOpenTicketPicker: (cb: (s: Session) => void) => void
       sessionMenu: (s: Session) => void
       switchAccount: () => void
       minimizeWindow: () => void
       onResumeFailed: (cb: (info: { label: string; command: string }) => void) => void
       installHooks: () => { ok: boolean; error?: string }
-      onFocusSession: (cb: (target: { ticket: string | null; sessionId: string }) => void) => void
+      onFocusSession: (cb: (target: { ticket: string | null; sessionId: string; isTakeOver?: boolean }) => void) => void
       onPlayAlert: (cb: () => void) => void
       toggleDock: () => void
       getDockState: () => { isDocked: boolean; edge: 'left' | 'right' }
@@ -187,6 +199,7 @@ declare global {
       onPtyRekey: (cb: (from: string, to: string) => void) => () => void
       onPtyExit: (cb: (id: string, code: number) => void) => () => void
       onPtyDetached: (cb: (id: string) => void) => () => void
+      onPtyStopped: (cb: (id: string) => void) => () => void
       onPtyAttached: (cb: (id: string, cols: number, rows: number) => void) => () => void
       openDashboard: () => void
       showSidebar: () => void
@@ -212,12 +225,38 @@ declare global {
       searchCode: (cwd: string, query: string, scope: string, isWord: boolean) => Promise<{ path: string; line: number; text: string }[]>
       listChanges: (cwd: string) => Promise<ChangedFile[]>
       listBranchChanges: (cwd: string) => Promise<BranchChanges>
+      listTicketRepos: (ticket: string, sessionIds: string[]) => Promise<TicketRepo[]>
+      changeTicketRepo: (ticket: string, path: string, action: 'remove' | 'hide' | 'unhide') => Promise<void>
+      addTicketRepo: (ticket: string) => Promise<boolean>
+      listHiddenTicketRepos: (ticket: string) => Promise<string[]>
       getExplainDoc: (key: string) => Promise<ExplainFile | null>
       listRefChanges: (cwd: string, source: string, target: string, isPushedOnly?: boolean) => Promise<BranchChanges>
       readRefFile: (cwd: string, source: string, target: string, rel: string, isBase: boolean) => Promise<string | null>
       listRefFiles: (cwd: string, source: string) => Promise<string[]>
+      listCommitChanges: (cwd: string, sha: string) => Promise<BranchChanges>
+      readCommitFile: (
+        cwd: string,
+        sha: string,
+        rel: string,
+        isBase: boolean
+      ) => Promise<string | null>
+      listCommitFiles: (cwd: string, sha: string) => Promise<string[]>
+      historyRepos: () => Promise<RepoInfo[]>
+      searchHistory: (query: HistoryQuery) => Promise<SearchResult>
+      historyAuthors: (since: HistorySince) => Promise<{ name: string; email: string }[]>
+      historyContainment: (repo: string, sha: string, isDeep: boolean) => Promise<LineContainment[]>
+      historyCommitBody: (repo: string, sha: string) => Promise<string>
+      historyTicketSummary: (hits: CommitHit[], key: string) => Promise<TicketRepoSummary[]>
+      historyFreshness: () => Promise<Freshness[]>
+      historyFetch: (isForced: boolean) => Promise<Freshness[]>
       getAgentTree: () => Promise<import('../renderer/src/types').AgentGroup[]>
       getAgentRun: (sessionId: string, agentId: string) => Promise<import('../renderer/src/types').AgentStep[]>
+      getSessionSteps: (id: string) => Promise<import('../renderer/src/types').SessionSteps>
+      takeOverPrint: (id: string, how: 'wait' | 'now') => Promise<{ error: string | null }>
+      cancelPrintTakeOver: (id: string) => void
+      isPrintTakeOverPending: (id: string) => Promise<boolean>
+      consumePrintTakeOver: (id: string) => Promise<boolean>
+      onPrintTakeOverDue: (cb: (id: string) => void) => void
       startExplain: (key: string, cwd: string, sourceSessionId: string | null) => Promise<{ error: string | null; sessionId?: string }>
       startReviewParts: (key: string, cwd: string, mr: { iid: number; source: string; target: string } | null) => Promise<{ error: string | null; sessionId?: string }>
       getReviewDoc: (key: string) => Promise<(ReviewDoc & { updatedAt: number }) | null>

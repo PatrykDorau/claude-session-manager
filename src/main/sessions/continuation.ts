@@ -66,6 +66,7 @@ export interface CarryState {
   ticketOverride: Record<string, string>
   names: Record<string, string>
   watched: string[]
+  sideRuns: string[]
   pane: Record<string, unknown>
 }
 
@@ -78,5 +79,6 @@ export const carryOver = <S extends CarryState>(state: S, from: string, to: stri
   ticketOverride: copyKey(state.ticketOverride, from, to),
   names: copyKey(state.names, from, to),
   watched: state.watched.includes(from) && !state.watched.includes(to) ? [...state.watched, to] : state.watched,
+  sideRuns: state.sideRuns.includes(from) && !state.sideRuns.includes(to) ? [...state.sideRuns, to] : state.sideRuns,
   pane: copyKey(state.pane, from, to)
 })

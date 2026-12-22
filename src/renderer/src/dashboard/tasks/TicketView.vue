@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { ref, shallowRef, computed, watch, nextTick, onMounted, onBeforeUnmount, onActivated, onDeactivated } from 'vue'
 import { followId, followIds, isSuperseded, barTabs, roleHeadIds } from './follow'
+import { preferMain } from './sideruns'
 import { sessionRole, roleLabel, type SessionRole } from '../panel/tabs'
 import { FOLDER_DELETED_MARK } from '../terminal/missingfolder'
 import { findAddressSession } from '../mr/mrs'
 import { flashElement, type MrState } from '../mr/mrstate'
-import type { DevServer, MrDraftNote, MrFile, MrRow, Session, SessionDetail, TerminalMode, TicketMr, Stage } from '../../types'
+import type { DevServer, MrDraftNote, MrFile, MrRow, Session, SessionDetail, TerminalMode, TicketMr, TicketRepo, Stage } from '../../types'
 import type { TaskRow } from '../../taskview'
 import { splitTag, statusLane } from '../../taskview'
 import { plainSession } from '../../cards'
@@ -13,6 +14,9 @@ import { ago } from '../../display'
 import { rowChip } from '../dashboard'
 import type { TabRequest, TicketTab } from '../mr/mrroute'
 import { readiness, CREATE_MR_PROMPT } from './readiness'
+import { pickDocName } from './taskdocs'
+import { pickRepoPath, isTaskMarking, isRepoBarShown, isSessionRepo } from './repobar'
+import RepoBar from './RepoBar.vue'
 import ClaudeTerminal from '../terminal/ClaudeTerminal.vue'
 import PlainTerminal from '../terminal/PlainTerminal.vue'
 import QuickActions from '../panel/QuickActions.vue'
@@ -38,6 +42,7 @@ import { readPins, togglePin, writePins } from '../panel/commandpanel'
 import { clampSize, readSize, writeSize, readFlag, uncommittedCount } from '../dashboard'
 import MenuButton from '../ui/MenuButton.vue'
 import Icon from '../ui/Icon.vue'
+import DocView from '../ui/DocView.vue'
 import type { MenuItem } from '../../types'
 import StartSessionPopover from '../../components/StartSessionPopover.vue'
 
@@ -50,7 +55,16 @@ const DETAIL_INTERVAL_MS = 5000
 const tab = ref<TicketTab>('work')
 const ownMr = computed(() => (props.mr && props.myName && props.mr.author === props.myName ? props.mr : null))
 const isMrNewReply = computed(() => !!ownMr.value && isReplyUnseen(ownMr.value.replyToMeId, seenReplies.value[ownMr.value.key]))
-const availableTabs = computed<TicketTab[]>(() => (ownMr.value ? ['work', 'mr', 'server', 'ticket'] : ['work', 'server', 'ticket']))
+const taskDocs = ref<{ name: string; text: string }[] | null>(null)
+const selectedDoc = ref<string | null>(null)
+const isSelectedDoc = (doc: { name: string }): boolean => doc.name === selectedDoc.value
+const toSelectedDocText = (): string => taskDocs.value?.find(isSelectedDoc)?.text ?? ''
+const selectedDocText = computed(toSelectedDocText)
+const toAvailableTabs = (): TicketTab[] => {
+  const base: TicketTab[] = ownMr.value ? ['work', 'mr', 'server', 'ticket'] : ['work', 'server', 'ticket']
+  return taskDocs.value?.length ? [...base, 'docs'] : base
+}
+const availableTabs = computed<TicketTab[]>(toAvailableTabs)
 watch(availableTabs, (tabs) => {
   if (!tabs.includes(tab.value)) tab.value = 'work'
 })
@@ -121,9 +135,9 @@ const followTabs = (): void => {
 }
 watch(() => props.row.sessions, followTabs)
 const defaultSession = (): Session | undefined => {
-  const current = props.row.sessions.filter((s) => !isSuperseded(props.row.sessions, s))
+  const current = preferMain(props.row.sessions.filter((s) => !isSuperseded(props.row.sessions, s)))
   const main = current.filter((s) => roleOf(s) === 'main')
-  return main.find((s) => s.isLive) ?? current.find((s) => s.isLive) ?? main[0] ?? current[0] ?? props.row.sessions[0]
+  return main.find((s) => s.isLive) ?? current.find((s) => s.isLive) ?? main[0] ?? current[0] ?? preferMain(props.row.sessions)[0]
 }
 const mrSession = computed(() => (ownMr.value ? (props.mrSession ?? findAddressSession(props.row.sessions, ownMr.value) ?? null) : null))
 const allSessions = computed(() =>
@@ -194,7 +208,7 @@ const olderSessions = computed(() =>
 const folderMark = (s: Session): string => (s.isFolderMissing ? FOLDER_DELETED_MARK : '')
 const sessionLabel = (s: Session): string => `${roleLabel(roleOf(s), s, props.row.key)}${folderMark(s)}`
 const implementingSessionId = computed(
-  () => props.row.sessions.find((s) => roleOf(s) === 'main')?.id ?? session.value?.id ?? null
+  () => preferMain(props.row.sessions).find((s) => roleOf(s) === 'main')?.id ?? session.value?.id ?? null
 )
 const chip = computed(() => rowChip(props.row))
 const server = computed(() => props.servers.find((s) => s.key === props.row.key) ?? null)
@@ -235,13 +249,78 @@ const fileItems = computed<MenuItem[]>(() => [
   { label: 'Open the task folder', icon: 'folder', run: openFolder },
   ...(taskFiles.value ?? []).map((f): MenuItem => ({ label: f.name, icon: f.kind === 'video' ? 'play' : 'file', run: () => openFile(f.name) }))
 ])
+const toDocName = (doc: { name: string }): string => doc.name
+const loadDocs = async (): Promise<void> => {
+  const key = props.row.key
+  const docs = await window.api.getTaskDocs(key)
+  if (key !== props.row.key) return
+  taskDocs.value = docs
+  selectedDoc.value = pickDocName((docs ?? []).map(toDocName), selectedDoc.value)
+}
+const selectDoc = (name: string): void => {
+  selectedDoc.value = name
+}
 const loadReadiness = async (): Promise<void> => {
+  void loadDocs()
   void window.api.getTaskFiles(props.row.key).then((files) => (taskFiles.value = files))
   const cwd = session.value?.projectPath ?? null
   const times = await window.api.getTicketReadiness(props.row.key, cwd)
   if (cwd === (session.value?.projectPath ?? null)) readyTimes.value = times
 }
-watch([() => props.row.key, () => props.reached?.length, changes, () => session.value?.projectPath], () => void loadReadiness(), { immediate: true })
+const ticketRepos = ref<TicketRepo[]>([])
+const selectedRepo = ref<string | null>(null)
+const hiddenRepos = ref<string[]>([])
+let reposKey: string | null = null
+let reposSeq = 0
+const toSessionId = (s: Session): string => s.id
+const loadRepos = async (): Promise<void> => {
+  const key = props.row.key
+  const seq = ++reposSeq
+  if (key !== reposKey) {
+    reposKey = key
+    ticketRepos.value = []
+    selectedRepo.value = null
+    hiddenRepos.value = []
+  }
+  const [repos, hidden] = await Promise.all([window.api.listTicketRepos(key, props.row.sessions.map(toSessionId)), window.api.listHiddenTicketRepos(key)])
+  if (key !== props.row.key || seq !== reposSeq) return
+  ticketRepos.value = repos
+  hiddenRepos.value = hidden
+  selectedRepo.value = pickRepoPath(repos, selectedRepo.value, session.value?.projectPath ?? null)
+}
+const isSelectedRepo = (r: TicketRepo): boolean => r.path === selectedRepo.value
+const toSelectedTaskPaths = (): string[] | null => {
+  const repo = ticketRepos.value.find(isSelectedRepo)
+  return isTaskMarking(repo) ? repo.taskPaths : null
+}
+const selectedTaskPaths = computed(toSelectedTaskPaths)
+const toIsRepoBarVisible = (): boolean => isRepoBarShown(ticketRepos.value.length, hiddenRepos.value.length)
+const isRepoBarVisible = computed(toIsRepoBarVisible)
+const workCodeView = ref<{ isDiscardConfirmed: () => boolean } | null>(null)
+const selectRepo = (path: string): void => {
+  if (path === selectedRepo.value || !(workCodeView.value?.isDiscardConfirmed() ?? true)) return
+  selectedRepo.value = path
+}
+const toIsSessionRepoSelected = (): boolean => isSessionRepo(selectedRepo.value, session.value?.projectPath ?? null)
+const isSessionRepoSelected = computed(toIsSessionRepoSelected)
+const addRepo = async (): Promise<void> => {
+  if (await window.api.addTicketRepo(props.row.key)) void loadRepos()
+}
+const changeRepo = async (path: string, action: 'remove' | 'hide' | 'unhide'): Promise<void> => {
+  await window.api.changeTicketRepo(props.row.key, path, action)
+  void loadRepos()
+}
+const loadTicketState = (): void => {
+  void loadReadiness()
+  void loadRepos()
+}
+watch([() => props.row.key, () => props.reached?.length, changes, () => session.value?.projectPath], loadTicketState, { immediate: true })
+const loadDocsOnOpen = (next: TicketTab): void => {
+  if (next === 'docs') void loadDocs()
+}
+watch(tab, loadDocsOnOpen)
+const reloadDocsIfOpen = (): void => loadDocsOnOpen(tab.value)
+onActivated(reloadDocsIfOpen)
 const toggleReady = (): void => {
   isReadyOpen.value = !isReadyOpen.value
   isReadyConfirming.value = false
@@ -323,6 +402,7 @@ const closeTab = async (s: Session): Promise<void> => {
       return
     }
   }
+  window.api.cancelPrintTakeOver(s.id)
   forgetTab(s.id)
 }
 const onTerminalExited = (id: string): void => {
@@ -442,7 +522,7 @@ const toggleMrClaude = (): void => {
   writeSize('dash.mrClaudeCollapsed', isMrClaudeCollapsed.value)
 }
 const isMrSplit = computed(() => tab.value === 'mr' && !isMrClaudeCollapsed.value && !!ownMr.value && !!mrState.value)
-const toIsSideTab = (): boolean => tab.value === 'server' || tab.value === 'ticket'
+const toIsSideTab = (): boolean => tab.value === 'server' || tab.value === 'ticket' || tab.value === 'docs'
 const isSideTab = computed(toIsSideTab)
 const toClaudeMode = (): ClaudePaneMode => claudePaneMode(tab.value, { isMrCollapsed: isMrClaudeCollapsed.value, isWorkCollapsed: isWorkClaudeCollapsed.value })
 const toggleClaudeStrip = (): void => (tab.value === 'work' ? toggleWorkClaude() : toggleMrClaude())
@@ -672,6 +752,7 @@ onBeforeUnmount(() => {
         <button v-if="ownMr" :class="{ on: tab === 'mr' }" @click="tab = 'mr'"><Icon name="pr" :size="15" />MR !{{ ownMr.iid }}<span v-if="ownMr.openThreads" class="count">{{ ownMr.openThreads }}</span><span v-if="isMrNewReply" class="count newreply" title="Someone replied in a thread you wrote in">new reply</span></button>
         <button :class="{ on: tab === 'server' }" @click="tab = 'server'"><Icon name="server" :size="15" />Server<span v-if="server" class="dot" /></button>
         <button :class="{ on: tab === 'ticket' }" @click="tab = 'ticket'"><Icon name="fileText" :size="15" />Ticket</button>
+        <button v-if="taskDocs?.length" :class="{ on: tab === 'docs' }" @click="tab = 'docs'"><Icon name="fileText" :size="15" />Docs<span class="count">{{ taskDocs.length }}</span></button>
       </nav>
       <div v-if="addressError" class="warn">{{ addressError }}</div>
       <div v-if="autonomyError" class="warn">{{ autonomyError }}</div>
@@ -744,6 +825,13 @@ onBeforeUnmount(() => {
           @test-cases="isTestCasesOpen = true"
         />
       </section>
+      <section v-show="tab === 'docs'" class="pane docs" :style="isSideSplit ? { flex: 'none', width: `${sideWidth}px`, maxWidth: 'calc(100% - 360px)' } : undefined">
+        <nav class="doclist">
+          <button class="openfolder" @click="openFolder"><Icon name="folder" :size="14" />Open folder</button>
+          <button v-for="doc in taskDocs ?? []" :key="doc.name" :class="{ on: selectedDoc === doc.name }" :title="doc.name" @click="selectDoc(doc.name)">{{ doc.name }}</button>
+        </nav>
+        <div class="docbody"><DocView :text="selectedDocText" /></div>
+      </section>
       <Splitter v-if="isSideSplit" @resize="resizeSide" @done="saveSideWidth" />
       <ClaudeStrip v-if="tab === 'work' && !isCodeOpen" label="Code" :color="null" title="Show code" is-left @expand="toggleCode" />
       <section
@@ -751,17 +839,21 @@ onBeforeUnmount(() => {
         class="pane code"
         :style="isCodeOpen && claudeMode === 'pane' ? { flex: 'none', width: `${codeWidth}px`, maxWidth: 'calc(100% - 360px)' } : undefined"
       >
+        <RepoBar v-if="isRepoBarVisible" :repos="ticketRepos" :selected="selectedRepo" :hidden="hiddenRepos" @select="selectRepo" @add="addRepo" @change="changeRepo" />
         <CodeView
+          ref="workCodeView"
           is-collapsible
-          :cwd="session?.projectPath ?? null"
+          :cwd="selectedRepo ?? session?.projectPath ?? null"
+          :task-paths="selectedTaskPaths"
+          :is-repo-addable="ticketRepos.length <= 1 && !isRepoBarVisible"
           :ticket-key="row.key"
           :ticket-title="title.text"
           :can-ask="mode === 'attach'"
           :source-session-id="implementingSessionId"
-          :pushed-mr="pushedMr"
-          :comments="codeComments"
-          :commentable="commentable"
-          :review="mrState?.runReview"
+          :pushed-mr="isSessionRepoSelected ? pushedMr : null"
+          :comments="isSessionRepoSelected ? codeComments : undefined"
+          :commentable="isSessionRepoSelected ? commentable : null"
+          :review="isSessionRepoSelected ? mrState?.runReview : undefined"
           :send-to-session="sendToMainSession"
           :ask-review="askReviewSession"
           :follow-session="followSession"
@@ -770,6 +862,7 @@ onBeforeUnmount(() => {
           @version="onVersion"
           @file-shown="onFileShown"
           @collapse="toggleCode"
+          @add-repo="addRepo"
         />
       </section>
       <Splitter v-if="tab === 'work' && isCodeOpen && claudeMode === 'pane'" @resize="resizeCode" @done="saveCodeWidth" />
@@ -807,6 +900,7 @@ onBeforeUnmount(() => {
           :session-id="s.id"
           :project-name="s.projectName"
           :slept-at="s.sleptAt"
+          :is-side-run="s.isSideRun"
           :is-auto-resume="s.id === autoResumeId"
           @pointerdown.capture="markTerminal(s)"
           @keydown.capture="markTerminal(s)"
@@ -1284,6 +1378,54 @@ onBeforeUnmount(() => {
   flex-direction: column;
 }
 .pane.doc {
+  overflow-y: auto;
+}
+.pane.docs {
+  flex-direction: row;
+}
+.doclist {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 200px;
+  padding: 6px 8px;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+}
+.doclist button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  overflow: hidden;
+  font: 12px var(--font-mono);
+  color: var(--text-4);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.doclist button:hover {
+  color: var(--text-2);
+}
+.doclist button.on {
+  color: var(--text);
+  background: var(--bg-3);
+}
+.doclist .openfolder {
+  margin-bottom: 4px;
+  font: 500 12px var(--font-ui);
+}
+.docbody {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 10px 14px;
   overflow-y: auto;
 }
 .subtabs {

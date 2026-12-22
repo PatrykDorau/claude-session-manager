@@ -22,6 +22,7 @@ const TOP_ENTRIES: Entry[] = [
   { page: 'today', label: 'Orchestrator', icon: 'dashboard', isSoon: false },
   { page: 'tickets', label: 'My tickets', icon: 'ticket', isSoon: false },
   { page: 'mrs', label: 'Merge requests to review', icon: 'pr', isSoon: false },
+  { page: 'history', label: 'Git history', icon: 'branch', isSoon: false },
   { page: 'hosts', label: 'Local servers', icon: 'server', isSoon: false }
 ]
 const BOTTOM_ENTRIES: Entry[] = [

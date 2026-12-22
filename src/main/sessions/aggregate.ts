@@ -164,7 +164,8 @@ export function buildSessions(
       contextTokens: r.contextTokens,
       dirty: false,
       stages: r.stages ?? [],
-      isFolderMissing: false
+      isFolderMissing: false,
+      isSideRun: false
     }
   })
 

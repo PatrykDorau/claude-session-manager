@@ -63,6 +63,17 @@ describe('barTabs', () => {
   })
 })
 
+describe('roleHeadIds with side runs', () => {
+  const side = (id: string, lastActive: number): Session => ({ id, lastActive, isSideRun: true }) as Session
+  const main = (id: string, lastActive: number): Session => ({ id, lastActive, isSideRun: false }) as Session
+  it('keeps the older real session as the head over a newer side run', () => {
+    expect(roleHeadIds([main('m', 1), side('p', 9)], () => 'main')).toEqual(['m'])
+  })
+  it('uses a side run when it is alone in its role', () => {
+    expect(roleHeadIds([side('p', 9)], () => 'main')).toEqual(['p'])
+  })
+})
+
 describe('roleHeadIds', () => {
   it('returns the newest session id of each role', () => {
     const list = [make({ id: 'm1', name: 'K a', lastActive: 100 }), make({ id: 'm2', name: 'K b', lastActive: 300 }), make({ id: 'c1', name: 'K-cr', lastActive: 200 })]

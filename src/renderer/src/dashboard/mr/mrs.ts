@@ -81,6 +81,10 @@ export const mergeHint = (status: string): { text: string; isReady: boolean } =>
   isReady: status === 'mergeable'
 })
 
+const CHECKING_STATUSES = ['checking', 'unchecked', 'preparing', 'approvals_syncing']
+
+export const isMergeChecking = (status: string): boolean => CHECKING_STATUSES.includes(status)
+
 export const findAddressSession = (sessions: Session[], row: { ticket: string | null; iid: number }): Session | undefined =>
   sessions.filter((s) => s.name === `${row.ticket ?? `MR-${row.iid}`}-cr`).sort((a, b) => b.lastActive - a.lastActive)[0]
 

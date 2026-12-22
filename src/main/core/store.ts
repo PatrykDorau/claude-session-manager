@@ -5,7 +5,7 @@ import type { Placement } from '../window/pane'
 import { emptyOrchestrator, loadOrchestrator, type OrchestratorState } from '../orchestrator/orchestrator'
 import type { RestoreState } from '../sessions/restore'
 import { STAGES, type Stage } from '../../renderer/src/types'
-import type { Project, ProjectRule } from '../tasks/projects'
+import { sameFolder, type Project, type ProjectRule } from '../tasks/projects'
 
 export type ClickAction =
   | 'project-cmd'
@@ -74,6 +74,9 @@ export interface State {
   finished: string[]
   finishOptOut: string[]
   ticketOverride: Record<string, string>
+  ticketRepos: Record<string, string[]>
+  ticketReposHidden: Record<string, string[]>
+  sideRuns: string[]
   jira: Record<string, JiraIssue>
   watchedTickets: string[]
   finishedTickets: string[]
@@ -172,6 +175,19 @@ const loadRestore = (r: unknown): RestoreState => ({
 const stringList = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []
 
+const isListEntry = (e: [string, unknown]): e is [string, unknown[]] => Array.isArray(e[1])
+
+const toStringListEntry = (e: [string, unknown[]]): [string, string[]] => [e[0], stringList(e[1])]
+
+const isFilledEntry = (e: [string, string[]]): boolean => e[1].length > 0
+
+const stringListMap = (v: unknown): Record<string, string[]> =>
+  isObject(v)
+    ? Object.fromEntries(
+        Object.entries(v).filter(isListEntry).map(toStringListEntry).filter(isFilledEntry)
+      )
+    : {}
+
 const bool = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback)
 
 const stringMap = (v: unknown): Record<string, string> =>
@@ -219,6 +235,9 @@ export const DEFAULT_STATE = (): State => ({
   finished: [],
   finishOptOut: [],
   ticketOverride: {},
+  ticketRepos: {},
+  ticketReposHidden: {},
+  sideRuns: [],
   jira: {},
   watchedTickets: [],
   finishedTickets: [],
@@ -252,6 +271,9 @@ export function loadState(file: string): State {
       finishOptOut: Array.isArray(o.finishOptOut) ? o.finishOptOut : [],
       ticketOverride:
         o.ticketOverride && typeof o.ticketOverride === 'object' ? o.ticketOverride : {},
+      ticketRepos: stringListMap(o.ticketRepos),
+      ticketReposHidden: stringListMap(o.ticketReposHidden),
+      sideRuns: stringList(o.sideRuns),
       jira: o.jira && typeof o.jira === 'object' ? o.jira : {},
       watchedTickets: stringList(o.watchedTickets),
       finishedTickets: stringList(o.finishedTickets),
@@ -374,7 +396,57 @@ export function applyTicketOverride(state: State, id: string, value: string | nu
   const ticketOverride = { ...state.ticketOverride }
   if (value === null) delete ticketOverride[id]
   else ticketOverride[id] = value
-  return { ...state, ticketOverride }
+  const isOtherRun = (runId: string): boolean => runId !== id
+  const sideRuns = value === null ? state.sideRuns.filter(isOtherRun) : state.sideRuns
+  return { ...state, ticketOverride, sideRuns }
+}
+
+const withRepoList = (
+  map: Record<string, string[]>,
+  ticket: string,
+  list: string[]
+): Record<string, string[]> => {
+  const next = { ...map }
+  if (list.length === 0) delete next[ticket]
+  else next[ticket] = list
+  return next
+}
+
+export function applyTicketRepo(
+  state: State,
+  ticket: string,
+  path: string,
+  action: 'add' | 'remove' | 'hide' | 'unhide'
+): State {
+  const isAdding = action === 'add' || action === 'hide'
+  const field = action === 'add' || action === 'remove' ? 'ticketRepos' : 'ticketReposHidden'
+  const current = state[field][ticket] ?? []
+  const isSamePath = (p: string): boolean => sameFolder(p, path)
+  const isOtherPath = (p: string): boolean => !sameFolder(p, path)
+  const isPresent = current.some(isSamePath)
+  const hidden = state.ticketReposHidden[ticket] ?? []
+  const isUnhiding = action === 'add' && hidden.some(isSamePath)
+  if (isAdding === isPresent && !isUnhiding) return state
+  const list = isAdding ? [...current, path] : current.filter(isOtherPath)
+  const next = isAdding === isPresent ? state : { ...state, [field]: withRepoList(state[field], ticket, list) }
+  if (!isUnhiding) return next
+  return { ...next, ticketReposHidden: withRepoList(next.ticketReposHidden, ticket, hidden.filter(isOtherPath)) }
+}
+
+export function pruneTicketRepos(state: State, isExisting: (p: string) => boolean): State {
+  let isChanged = false
+  const pruneMap = (map: Record<string, string[]>): Record<string, string[]> => {
+    const next: Record<string, string[]> = {}
+    for (const [ticket, list] of Object.entries(map)) {
+      const kept = list.filter(isExisting)
+      if (kept.length !== list.length) isChanged = true
+      if (kept.length > 0) next[ticket] = kept
+    }
+    return next
+  }
+  const ticketRepos = pruneMap(state.ticketRepos)
+  const ticketReposHidden = pruneMap(state.ticketReposHidden)
+  return isChanged ? { ...state, ticketRepos, ticketReposHidden } : state
 }
 
 export function resolveById<T>(map: Record<string, T>, id: string): T | undefined {

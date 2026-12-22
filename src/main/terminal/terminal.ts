@@ -1,10 +1,13 @@
-export type TerminalMode = 'attach' | 'resume' | 'external' | 'elsewhere'
+export type TerminalMode = 'attach' | 'resume' | 'external' | 'elsewhere' | 'print'
 
 export const terminalMode = (s: {
   isBackground: boolean
   isLive: boolean
   isAttachedElsewhere: boolean
+  isPrint: boolean
+  isPtyOpen: boolean
 }): TerminalMode => {
+  if (!s.isBackground && s.isLive && s.isPrint && !s.isPtyOpen) return 'print'
   if (s.isBackground) return s.isAttachedElsewhere ? 'elsewhere' : 'attach'
   return s.isLive ? 'external' : 'resume'
 }
@@ -61,6 +64,11 @@ export const runOpen = async <T extends { error: string | null }>(
   if (isAttachOnly || result.error !== NOT_ATTACHABLE) return result
   return guard.run(id, open)
 }
+
+export const STOP_GRACE_MS = 10000
+
+export const isStopping = (stoppedAt: number | undefined, now: number): boolean =>
+  stoppedAt !== undefined && now - stoppedAt < STOP_GRACE_MS
 
 const HANDOFF_MS = 60000
 

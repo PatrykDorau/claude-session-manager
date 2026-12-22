@@ -71,6 +71,9 @@ const props = defineProps<{
   askReview?: (text: string) => Promise<string | null>
   followSession?: (id: string) => string
   isCollapsible?: boolean
+  commit?: { repo: string; sha: string } | null
+  taskPaths?: string[] | null
+  isRepoAddable?: boolean
 }>()
 const emit = defineEmits<{
   ask: [text: string]
@@ -78,7 +81,9 @@ const emit = defineEmits<{
   version: [href: string, path: string | null, line: number | null]
   fileShown: [path: string, folder: string | null, isReadOnly: boolean]
   collapse: []
+  addRepo: []
 }>()
+const isForeign = (path: string): boolean => !!props.taskPaths && !props.taskPaths.includes(path)
 
 const EXPLAIN_POLL_MS = 4000
 const EXPLAIN_WAIT_MS = 20 * 60 * 1000
@@ -135,6 +140,7 @@ const clearFileCache = (): void => {
 }
 const peekCache = new Map<string, { path: string; line: number; snippet: string } | null>()
 
+const isCommitMode = computed(() => !!props.commit)
 const workCwd = computed(() => (branch.value?.isReadOnly ? props.cwd : (branch.value?.folder ?? props.cwd)))
 const isUncommittedOnly = ref(false)
 const uncommitted = computed(() => new Set(branch.value?.uncommitted ?? []))
@@ -149,7 +155,10 @@ const toggleUncommitted = async (): Promise<void> => {
   await setDiffMode(isUncommittedOnly.value ? 'commit' : 'target')
 }
 const isOtherBranch = computed(
-  () => !!branch.value && !branch.value.branch.toUpperCase().includes(props.ticketKey.toUpperCase())
+  () =>
+    !isCommitMode.value &&
+    !!branch.value &&
+    !branch.value.branch.toUpperCase().includes(props.ticketKey.toUpperCase())
 )
 const isOtherBranchShown = ref(false)
 const showOtherBranch = (): void => {
@@ -177,12 +186,17 @@ const totals = computed(() => {
 })
 const biggestChange = computed(() => Math.max(1, ...changes.value.map((c) => (countsOf(c).added ?? 0) + (countsOf(c).removed ?? 0))))
 const cellsOf = (file: ChangedFile): BarCell[] => barCells(countsOf(file).added, countsOf(file).removed, biggestChange.value)
-const openCounts = computed(() => {
-  const file = changes.value.find((c) => c.path === openPath.value) ?? branch.value?.files.find((c) => c.path === openPath.value)
+const countsAt = (path: string | null): LineCounts | null => {
+  const file = changes.value.find((c) => c.path === path) ?? branch.value?.files.find((c) => c.path === path)
   return file ? countsOf(file) : null
-})
+}
+const openCounts = computed(() => countsAt(openPath.value))
+const tabCounts = (path: string): LineCounts | null => {
+  const counts = countsAt(path)
+  return counts && (counts.added || counts.removed) ? counts : null
+}
 const { isViewed, viewedCount, flipViewed } = useViewedFiles(
-  () => branch.value?.branch ?? null,
+  () => (isCommitMode.value ? null : (branch.value?.branch ?? null)),
   () => changes.value
 )
 const sideWidth = ref(clampSize(readSize('dash.codeSide', 280), 180, 520))
@@ -446,8 +460,12 @@ const resetTabs = (): void => {
   tabs.value = []
   clearFileCache()
 }
-watch(() => tabScope(props.cwd ?? null, activeRef.value?.source ?? null), resetTabs)
-defineExpose({ goToFileLine, showPushed })
+watch(
+  () => tabScope(props.cwd ?? null, props.commit?.sha ?? activeRef.value?.source ?? null),
+  resetTabs
+)
+const isDiscardConfirmed = (): boolean => confirmDiscard()
+defineExpose({ goToFileLine, showPushed, isDiscardConfirmed })
 const commentCount = (path: string): number => mrComments.value.filter((c) => c.path === path && !c.isResolved).length
 const lineStart = (v: EditorView, line: number): number => v.state.doc.line(Math.min(Math.max(line, 1), v.state.doc.lines)).from
 const lineEnd = (v: EditorView, line: number): number => v.state.doc.line(Math.min(Math.max(line, 1), v.state.doc.lines)).to
@@ -770,15 +788,29 @@ const refresh = async (): Promise<void> => {
   if (!props.cwd) return
   peekCache.clear()
   clearFileCache()
+  const commit = props.commit
+  if (commit) {
+    const changes = await window.api.listCommitChanges(commit.repo, commit.sha)
+    if (props.commit?.sha !== commit.sha) return
+    const commitFiles = await window.api.listCommitFiles(commit.repo, commit.sha)
+    if (props.commit?.sha !== commit.sha) return
+    branch.value = changes
+    files.value = commitFiles
+    return
+  }
+  const cwd = props.cwd
   const ref = activeRef.value
-  const changed = ref ? await window.api.listRefChanges(props.cwd, ref.source, ref.target, !!pushedRef.value) : await window.api.listBranchChanges(props.cwd)
+  const changed = ref ? await window.api.listRefChanges(cwd, ref.source, ref.target, !!pushedRef.value) : await window.api.listBranchChanges(cwd)
+  if (props.cwd !== cwd) return
   branch.value = changed
-  files.value = ref && changed?.isReadOnly ? await window.api.listRefFiles(props.cwd, ref.source) : await window.api.listFiles(changed?.folder ?? props.cwd)
+  const listed = ref && changed?.isReadOnly ? await window.api.listRefFiles(cwd, ref.source) : await window.api.listFiles(changed?.folder ?? cwd)
+  if (props.cwd !== cwd) return
+  files.value = listed
 }
 
 const save = async (): Promise<void> => {
   const cwd = workCwd.value
-  if (!cwd || !openPath.value || !editor.value || isSaving.value) return
+  if (isCommitMode.value || !cwd || !openPath.value || !editor.value || isSaving.value) return
   isSaving.value = true
   const text = editor.value.state.doc.toString()
   const path = openPath.value
@@ -824,6 +856,7 @@ type FileRead = { text: string | null; error: string | null }
 const currentIdentity = (): string =>
   fileCacheIdentity([
     props.cwd,
+    props.commit?.sha,
     workCwd.value,
     activeRef.value?.source,
     activeRef.value?.target,
@@ -842,7 +875,12 @@ const stashFile = (path: string, v: EditorView): void => {
     ? writeFileCache(fileCache, identity, path, file, TAB_LIMIT)
     : dropFileCache(fileCache, path)
 }
+const emptyWhenMissing = (text: string | null): string => text ?? ''
 const readBase = (path: string): Promise<string> => {
+  const commit = props.commit
+  if (commit) {
+    return window.api.readCommitFile(commit.repo, commit.sha, path, true).then(emptyWhenMissing)
+  }
   const ref = activeRef.value
   if (!ref || !branch.value?.isReadOnly) {
     return window.api.readHeadFile(workCwd.value as string, path, diffBase.value === 'commit')
@@ -853,6 +891,19 @@ const readBase = (path: string): Promise<string> => {
 }
 const readSides = (path: string): Promise<[FileRead, string]> => {
   const cwd = props.cwd as string
+  const commit = props.commit
+  if (commit) {
+    const toCommitFile = (text: string | null): FileRead => ({
+      text,
+      error: text === null ? `${path} is not in commit ${commit.sha.slice(0, 7)}` : null
+    })
+    const toDeletedWhenBaseExists = ([head, base]: [FileRead, string]): [FileRead, string] =>
+      head.text === null && base ? [{ text: '', error: null }, base] : [head, base]
+    return Promise.all([
+      window.api.readCommitFile(commit.repo, commit.sha, path, false).then(toCommitFile),
+      readBase(path)
+    ]).then(toDeletedWhenBaseExists)
+  }
   const ref = activeRef.value
   if (!ref || !branch.value?.isReadOnly) {
     return Promise.all([window.api.readFile(workCwd.value as string, path), readBase(path)])
@@ -893,6 +944,7 @@ const open = async (path: string, isConfirmed = false): Promise<boolean> => {
   if (!props.cwd) return false
   if (!isConfirmed && !confirmDiscard()) return false
   openCount += 1
+  const commitSha = props.commit?.sha
   const previous = openPath.value
   const current = editor.value
   if (previous && previous !== path && current) {
@@ -901,7 +953,7 @@ const open = async (path: string, isConfirmed = false): Promise<boolean> => {
   }
   docText.value = null
   const ref = activeRef.value
-  const isRef = !!ref && !!branch.value?.isReadOnly
+  const isRef = isCommitMode.value || (!!ref && !!branch.value?.isReadOnly)
   const identity = currentIdentity()
   const hit = previous === path ? null : readFileCache(fileCache, identity, path)
   const diskText =
@@ -910,6 +962,7 @@ const open = async (path: string, isConfirmed = false): Promise<boolean> => {
   const [file, base]: [FileRead, string] = cached
     ? [{ text: cached.text, error: null }, cached.baseText]
     : await readSides(path)
+  if (props.commit?.sha !== commitSha) return false
   error.value = file.error
   if (file.text === null) return false
   loadedIdentity = identity
@@ -989,7 +1042,7 @@ const setDiffMode = async (mode: 'off' | 'target' | 'commit'): Promise<void> => 
   if (mode !== 'off' && mode !== diffBase.value) {
     diffBase.value = mode
     const path = openPath.value
-    if (path && workCwd.value && !branch.value?.isReadOnly) baseText = await window.api.readHeadFile(workCwd.value, path, mode === 'commit')
+    if (path && workCwd.value && !isCommitMode.value && !branch.value?.isReadOnly) baseText = await window.api.readHeadFile(workCwd.value, path, mode === 'commit')
   }
   if (isReopening) await open(openPath.value as string, true)
   else editor.value?.dispatch({ effects: diffSlot.reconfigure(diffExtension()) })
@@ -1003,7 +1056,7 @@ const setLayout = async (next: DiffLayout): Promise<void> => {
 const diffLabel = computed(() =>
   pushedRef.value && props.pushedMr
     ? `MR !${props.pushedMr.iid}`
-    : !isDiff.value ? 'Diff off' : diffBase.value === 'commit' ? 'Diff: uncommitted' : `Diff: ${branch.value?.target ?? 'base'}`
+    : !isDiff.value ? 'Diff off' : diffBase.value === 'commit' ? 'Uncommitted' : branch.value?.target ?? 'base'
 )
 const diffItems = computed<MenuItem[]>(() => [
   {
@@ -1308,7 +1361,7 @@ const definitionBlock = async (name: string, from: string, doc: string): Promise
   return repoDefinition(name)
 }
 const repoDefinition = async (name: string): Promise<PeekBlock | null> => {
-  if (branch.value?.isReadOnly) return null
+  if (isCommitMode.value || branch.value?.isReadOnly) return null
   const cached = peekCache.get(name)
   if (cached !== undefined) return cached
   const hits = await window.api.searchCode(workCwd.value ?? props.cwd ?? '', name, '', true)
@@ -1348,7 +1401,7 @@ const peekSource = async (view: EditorView, pos: number): Promise<Tooltip | null
   const doc = view.state.doc.toString()
   const target = peekTarget(doc, pos)
   const from = openPath.value
-  if (!target || !from) return null
+  if (isCommitMode.value || !target || !from) return null
   const blocks = target.isMember ? await memberBlocks(target.name, from, doc) : [await definitionBlock(target.name, from, doc)].flatMap((b) => (b ? [b] : []))
   const hoveredLine = view.state.doc.lineAt(pos).number
   const shown = blocks.filter((b) => !(b.path === from && b.line === hoveredLine))
@@ -1382,7 +1435,7 @@ const followAt = async (view: EditorView, pos: number): Promise<void> => {
   if (line) goToLine(line)
 }
 const onCtrlClick = (e: MouseEvent, view: EditorView): boolean => {
-  if (!(e.ctrlKey || e.metaKey) || e.button !== 0) return false
+  if (isCommitMode.value || !(e.ctrlKey || e.metaKey) || e.button !== 0) return false
   const pos = view.posAtCoords({ x: e.clientX, y: e.clientY })
   if (pos === null) return false
   e.preventDefault()
@@ -1422,15 +1475,25 @@ let pendingRefresh: Promise<void> = Promise.resolve()
 const ignoreRefreshError = (): void => undefined
 const refreshAll = (): void => {
   pendingRefresh = refresh().catch(ignoreRefreshError)
+  if (isCommitMode.value) return
   if (!isExplaining.value) void loadExplain()
   if (!isReviewing.value) void loadParts()
 }
 
 onMounted(refreshAll)
 watch(
-  () => [props.cwd, props.branchRef?.source, props.pushedMr?.source],
+  () => [props.cwd, props.branchRef?.source, props.pushedMr?.source, props.commit?.sha],
   () => refreshAll()
 )
+const closeCommitFile = (): void => {
+  destroyEditors()
+  openPath.value = null
+  isDirty.value = false
+  error.value = null
+}
+const currentCommitSha = (): string | undefined => props.commit?.sha
+const currentCwd = (): string | null => props.cwd
+watch([currentCommitSha, currentCwd], closeCommitFile)
 onActivated(refreshAll)
 onBeforeUnmount(() => {
   pollTimers.forEach(clearTimeout)
@@ -1448,9 +1511,9 @@ onBeforeUnmount(() => {
         <Icon name="diff" :size="16" /><span v-if="changes.length" class="mbadge">{{ changes.length }}</span>
       </button>
       <button :class="{ on: view === 'files' }" title="All files" @click="showView('files')"><Icon name="folder" :size="16" /></button>
-      <button :class="{ on: view === 'flow' }" :disabled="!flow.length" title="Flow" @click="showView('flow')"><Icon name="flow" :size="16" /></button>
-      <button :class="{ on: view === 'parts' }" :disabled="!partsDoc" title="Review in parts" @click="showView('parts')"><Icon name="clipboard" :size="16" /></button>
-      <button :class="{ on: view === 'search' }" title="Search the code" @click="showView('search')"><Icon name="search" :size="16" /></button>
+      <button v-if="!isCommitMode" :class="{ on: view === 'flow' }" :disabled="!flow.length" title="Flow" @click="showView('flow')"><Icon name="flow" :size="16" /></button>
+      <button v-if="!isCommitMode" :class="{ on: view === 'parts' }" :disabled="!partsDoc" title="Review in parts" @click="showView('parts')"><Icon name="clipboard" :size="16" /></button>
+      <button v-if="!isCommitMode" :class="{ on: view === 'search' }" title="Search the code" @click="showView('search')"><Icon name="search" :size="16" /></button>
       <button title="Refresh" @click="refresh"><Icon name="refresh" :size="16" /></button>
     </aside>
     <aside v-else class="side" :style="{ width: `${sideWidth}px` }">
@@ -1458,10 +1521,11 @@ onBeforeUnmount(() => {
         <button v-if="isCollapsible" class="refresh minimize" title="Minimize code" aria-label="Minimize code" @click="emit('collapse')"><Icon name="panelClose" :size="16" /></button>
         <button :class="{ on: view === 'changes' }" title="Changed files" @click="view = 'changes'"><Icon name="diff" :size="14" /><span class="lbl">Changes</span><span class="n">{{ changes.length }}</span></button>
         <button :class="{ on: view === 'files' }" title="All files" @click="view = 'files'"><Icon name="folder" :size="14" /><span class="lbl">Files</span></button>
-        <button :class="{ on: view === 'flow' }" :disabled="!flow.length" title="The process this ticket changes, step by step" @click="view = 'flow'"><Icon name="flow" :size="14" /><span class="lbl">Flow</span></button>
-        <button :class="{ on: view === 'parts' }" :disabled="!partsDoc" title="Walk the diff part by part" @click="view = 'parts'"><Icon name="clipboard" :size="14" /><span class="lbl">Parts</span></button>
-        <button :class="{ on: view === 'search' }" title="Search the code in the whole repository" @click="view = 'search'"><Icon name="search" :size="14" /><span class="lbl">Search</span></button>
-        <button class="refresh push" title="Refresh" @click="refresh"><Icon name="refresh" :size="14" /></button>
+        <button v-if="!isCommitMode" :class="{ on: view === 'flow' }" :disabled="!flow.length" title="The process this ticket changes, step by step" @click="view = 'flow'"><Icon name="flow" :size="14" /><span class="lbl">Flow</span></button>
+        <button v-if="!isCommitMode" :class="{ on: view === 'parts' }" :disabled="!partsDoc" title="Walk the diff part by part" @click="view = 'parts'"><Icon name="clipboard" :size="14" /><span class="lbl">Parts</span></button>
+        <button v-if="!isCommitMode" :class="{ on: view === 'search' }" title="Search the code in the whole repository" @click="view = 'search'"><Icon name="search" :size="14" /><span class="lbl">Search</span></button>
+        <button v-if="isRepoAddable" class="refresh push" title="Add another repository to this ticket" aria-label="Add repo" @click="emit('addRepo')"><Icon name="plus" :size="14" /></button>
+        <button class="refresh" :class="{ push: !isRepoAddable }" title="Refresh" @click="refresh"><Icon name="refresh" :size="14" /></button>
         <button class="refresh" title="Collapse to icons" @click="toggleSide"><Icon name="panelClose" :size="14" /></button>
       </div>
       <p v-if="!cwd" class="muted">No working folder yet. Start a session for a ticket, or a review for a merge request, to see its code here.</p>
@@ -1517,6 +1581,7 @@ onBeforeUnmount(() => {
           <Icon name="branch" :size="13" /><code>{{ branch.branch }}</code><span class="vs">vs</span><code>{{ branch.target }}</code>
           <span v-if="isOtherBranch">This folder is on another ticket's branch, so these are not {{ ticketKey }}'s changes.</span>
           <span v-if="pushedRef" class="ro">Read-only: the MR as pushed to GitLab, with its comments.</span>
+          <span v-else-if="isCommitMode" class="ro">Read-only: commit vs its first parent.</span>
           <span v-else-if="branch.isReadOnly" class="ro">Read-only, straight from origin: no local folder has this branch checked out.</span>
           <span v-else-if="folderName" class="ro">Showing the worktree {{ folderName }}, which has this branch checked out, with its uncommitted changes.</span>
           <button v-if="branch.uncommitted?.length" class="unctoggle" :class="{ on: isUncommittedOnly }" title="Only files changed locally and not committed yet; the diff is against the last commit" @click="toggleUncommitted">
@@ -1526,6 +1591,7 @@ onBeforeUnmount(() => {
         <button v-if="isChangesHidden" class="mdlink" @click="showOtherBranch"><Icon name="code" :size="12" />Show this branch's changes anyway</button>
         <template v-else>
         <button
+          v-if="!isCommitMode"
           class="explain"
           :disabled="isExplaining || !changes.length"
           title="Starts a separate Claude session that runs /explain-changes with access to the code, the spec, the plan and this ticket's session. You can talk to it afterwards."
@@ -1537,6 +1603,7 @@ onBeforeUnmount(() => {
         </button>
         <button v-if="explain" class="mdlink" @click="openMd"><Icon name="fileText" :size="12" />Read the explanation</button>
         <button
+          v-if="!isCommitMode"
           class="explain"
           :disabled="isReviewing || !changes.length"
           title="Starts a background Claude session that runs /review-in-parts and splits this diff into small parts you walk through one by one."
@@ -1551,7 +1618,7 @@ onBeforeUnmount(() => {
         <div v-else class="totals">
           <span>{{ changes.length }} {{ changes.length === 1 ? 'file' : 'files' }}</span>
           <b class="plus">+{{ totals.added }}</b><b class="minus">−{{ totals.removed }}</b>
-          <span class="viewedn" :class="{ done: viewedCount === changes.length }">Viewed {{ viewedCount }}/{{ changes.length }}</span>
+          <span v-if="!isCommitMode" class="viewedn" :class="{ done: viewedCount === changes.length }">Viewed {{ viewedCount }}/{{ changes.length }}</span>
         </div>
         <div
           v-for="c in changes"
@@ -1559,12 +1626,12 @@ onBeforeUnmount(() => {
           class="row"
           role="button"
           tabindex="0"
-          :class="{ on: openPath === c.path, viewed: isViewed(c) }"
+          :class="{ on: openPath === c.path, viewed: isViewed(c), foreign: isForeign(c.path) }"
           :title="c.path"
           @click="open(c.path)"
           @keydown.enter.self="open(c.path)"
         >
-          <input type="checkbox" class="viewbox" :checked="isViewed(c)" title="Mark as viewed" :aria-label="`Mark ${c.path} as viewed`" @click.stop="flipViewed(c)" />
+          <input v-if="!isCommitMode" type="checkbox" class="viewbox" :checked="isViewed(c)" title="Mark as viewed" :aria-label="`Mark ${c.path} as viewed`" @click.stop="flipViewed(c)" />
           <span class="name">{{ c.path.split('/').pop() }}</span>
           <span class="dir">{{ c.path.split('/').slice(0, -1).join('/') }}</span>
           <i v-if="isUncommitted(c.path)" class="uncdot" title="Changed locally, not committed yet" />
@@ -1688,7 +1755,7 @@ onBeforeUnmount(() => {
         <span v-else-if="mrReview && mrCommentable?.isAllowed" class="nocmt on" title="Hover the narrow column left of the code and click + to comment on a line"><Icon name="message" :size="14" /><i /></span>
         <span v-if="changeCount" class="cnav" title="Jump between the changes in this file">
           <button class="tb icon" title="Previous change" @click="stepChange(-1)"><Icon name="chevronRight" :size="14" class="flip" /></button>
-          <span class="cpos">Change {{ changeIndex >= 0 ? changeIndex + 1 : '–' }}/{{ changeCount }}</span>
+          <span class="cpos">{{ changeIndex >= 0 ? changeIndex + 1 : '–' }}/{{ changeCount }}</span>
           <button class="tb icon" title="Next change" @click="stepChange(1)"><Icon name="chevronRight" :size="14" /></button>
         </span>
         <span v-if="activeComments.length" class="cnav" title="Jump between unresolved comments and your pending drafts">
@@ -1697,9 +1764,14 @@ onBeforeUnmount(() => {
           <button class="tb icon" title="Next comment" @click="stepComment(1)"><Icon name="chevronRight" :size="14" /></button>
         </span>
         <MenuButton :label="diffLabel" icon="diff" title="What to highlight in the file" :items="diffItems" />
-        <button class="tb" :class="{ on: layout === 'split' }" title="Old and new side by side" @click="setLayout('split')"><Icon name="panelLeft" :size="14" /><span class="lbl">Split</span></button>
-        <button class="tb" :class="{ on: layout === 'unified' }" title="Old and new in one column" @click="setLayout('unified')"><Icon name="fileText" :size="14" /><span class="lbl">Unified</span></button>
-        <button v-if="!branch?.isReadOnly" class="tb primary" :disabled="!isDirty || isSaving" title="Save (Ctrl+S)" @click="save"><Icon name="save" :size="14" /><span class="lbl">{{ isSaving ? 'Saving…' : 'Save' }}</span></button>
+        <button
+          class="tb icon"
+          :title="layout === 'split' ? 'Old and new side by side. Click for one column' : 'Old and new in one column. Click for side by side'"
+          @click="setLayout(layout === 'split' ? 'unified' : 'split')"
+        >
+          <Icon :name="layout === 'split' ? 'panelLeft' : 'fileText'" :size="14" />
+        </button>
+        <button v-if="!branch?.isReadOnly && (isDirty || isSaving)" class="tb primary" :disabled="!isDirty || isSaving" title="Save (Ctrl+S)" @click="save"><Icon name="save" :size="14" /><span class="lbl">{{ isSaving ? 'Saving…' : 'Save' }}</span></button>
       </div>
       <div v-if="tabs.length" class="filetabs">
         <button
@@ -1711,7 +1783,7 @@ onBeforeUnmount(() => {
           @click="t.path !== openPath && open(t.path)"
           @auxclick="onTabAuxClick($event, t.path)"
         >
-          {{ tabName(t.path) }}<span class="x" title="Close" @click.stop="closeFileTab(t.path)">×</span>
+          {{ tabName(t.path) }}<span v-if="tabCounts(t.path)" class="tstat" :title="`${tabCounts(t.path)?.added ?? 0} lines added, ${tabCounts(t.path)?.removed ?? 0} removed`"><i v-if="tabCounts(t.path)?.added" class="plus">+{{ tabCounts(t.path)?.added }}</i><i v-if="tabCounts(t.path)?.removed" class="minus">−{{ tabCounts(t.path)?.removed }}</i></span><span class="x" title="Close" @click.stop="closeFileTab(t.path)">×</span>
         </button>
       </div>
       <div v-if="openPath && fileWhys.length" class="whys" :style="isWhyOpen ? { maxHeight: `${whyHeight}px` } : undefined">
@@ -1741,7 +1813,7 @@ onBeforeUnmount(() => {
       <div v-if="!openPath" class="empty">
         <Icon name="code" :size="34" />
         <p>Pick a changed file on the left.</p>
-        <p class="muted">"Explain changes" starts a separate explain session (you can talk to it): an ⓘ appears next to every change and the Flow view shows the process step by step. Ctrl+S saves.</p>
+        <p v-if="!isCommitMode" class="muted">"Explain changes" starts a separate explain session (you can talk to it): an ⓘ appears next to every change and the Flow view shows the process step by step. Ctrl+S saves.</p>
       </div>
     </section>
 
@@ -2057,6 +2129,10 @@ onBeforeUnmount(() => {
 .row.viewed .name,
 .row.viewed .dir {
   opacity: 0.45;
+}
+.row.foreign {
+  color: var(--text-4);
+  opacity: 0.55;
 }
 .viewbox {
   flex: none;
@@ -2431,6 +2507,13 @@ onBeforeUnmount(() => {
 }
 .tabbar {
   container-type: inline-size;
+}
+.tabbar .tb,
+.tabbar :deep(.trigger) {
+  height: 26px;
+}
+.tabbar .cpos {
+  min-width: 24px;
 }
 @container (max-width: 620px) {
   .tb .lbl {
@@ -2830,6 +2913,11 @@ onBeforeUnmount(() => {
   background: var(--bg-editor);
   border-color: var(--line);
   color: var(--text-1);
+}
+.tstat {
+  display: inline-flex;
+  gap: 4px;
+  font-size: 11px;
 }
 .filetab .x {
   padding: 0 3px;

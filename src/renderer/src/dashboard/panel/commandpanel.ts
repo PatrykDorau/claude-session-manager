@@ -2,6 +2,7 @@ import type { MrRow, Session, Status } from '../../types'
 import { isJobOver, jobId, type Job } from '../../../../main/orchestrator/orchestrator'
 import type { PickRow } from '../orchestrator/orchestrator'
 import { findAddressSession } from '../mr/mrs'
+import { preferMain } from '../tasks/sideruns'
 import { ICONS, type IconName } from '../ui/icons'
 import type { ZoneKey } from './livezones'
 
@@ -175,7 +176,7 @@ export const resolvePins = (pins: string[], sessions: Session[]): string[] => {
 }
 
 export const lastClosedSession = (ticket: string, sessions: Session[]): Session | null =>
-  sessions.filter((s) => !s.isLive && s.ticket?.toUpperCase() === ticket.toUpperCase()).sort((a, b) => b.lastActive - a.lastActive)[0] ?? null
+  preferMain(sessions.filter((s) => !s.isLive && s.ticket?.toUpperCase() === ticket.toUpperCase())).sort((a, b) => b.lastActive - a.lastActive)[0] ?? null
 
 export const togglePin =(pins: string[], id: string): string[] => (pins.includes(id) ? pins.filter((p) => p !== id) : [...pins, id])
 
@@ -393,18 +394,6 @@ export const isDoneStatus = (status: string | null | undefined, doneCsv: string)
 export const matchesQuery = (query: string, texts: (string | null | undefined)[]): boolean => {
   const haystack = texts.join(' ').toLowerCase()
   return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => haystack.includes(word))
-}
-
-export const groupByStatus = <T>(rows: T[], statusOf: (row: T) => string | null | undefined): { status: string; rows: T[] }[] => {
-  const groups = new Map<string, T[]>()
-  const rest: T[] = []
-  for (const row of rows) {
-    const status = statusOf(row)
-    if (!status) rest.push(row)
-    else groups.set(status, [...(groups.get(status) ?? []), row])
-  }
-  const list = [...groups].map(([status, items]) => ({ status, rows: items }))
-  return rest.length ? [...list, { status: 'Other', rows: rest }] : list
 }
 
 export const pinStarted =(pins: string[], awaiting: string[], jobs: Job[]): { pins: string[]; awaiting: string[] } => {

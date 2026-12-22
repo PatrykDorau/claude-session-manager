@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onActivated, onDeactivated } from 'vue'
+import { ref, computed, watch, onActivated, onDeactivated, onBeforeUnmount } from 'vue'
 import type { MenuItem, MrDiscussion, MrNote, MrReviewAction, MrRow } from '../../types'
 import { isBotThread, isMyThread, lastThreadReply, markRepliesSeen, newReplyIds, seenReplies, sortThreads } from './mrreplies'
 import { readFlag, writeSize } from '../dashboard'
@@ -7,7 +7,7 @@ import { PIPELINE_COLOR, type MrState } from './mrstate'
 import { draftsForThread, generalDrafts } from './mrreview'
 import { filterThreads, threadCounts, noteLink, type ThreadFilter } from './mrfilter'
 import MenuButton from '../ui/MenuButton.vue'
-import { mergeHint } from './mrs'
+import { mergeHint, isMergeChecking } from './mrs'
 import { renderGitlabHtml, renderMarkdown, toUploadWebUrl, isVideoUrl, parseVersionLink } from './mrhtml'
 import { blobKey, parseBlobLinks, type BlobRef } from './mrblobs'
 import MrBlobPreview from './MrBlobPreview.vue'
@@ -208,6 +208,30 @@ const onThreadClick = (e: MouseEvent, path: string | null, line: number | null =
   void openVersion(a.href, path, line)
 }
 const hint = computed(() => mergeHint(status.value?.state?.mergeStatus ?? 'checking'))
+const isRebaseStarting = ref(false)
+const isRebasing = computed(() => busyAction.value === 'rebase' || isRebaseStarting.value || !!status.value?.state?.isRebasing)
+const isChecking = computed(() => isMergeChecking(status.value?.state?.mergeStatus ?? 'checking'))
+const isMergeBusy = computed(() => isRebasing.value || isChecking.value)
+const mergeTitle = computed(() =>
+  isRebasing.value ? 'Rebase in progress…' : isChecking.value ? 'Checking if merge request can be merged…' : hint.value.text
+)
+const REBASE_POLL_MS = 2000
+const REBASE_POLL_LIMIT_MS = 180000
+let isUnmounted = false
+onBeforeUnmount(() => {
+  isUnmounted = true
+})
+const waitRebasePoll = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, REBASE_POLL_MS))
+const followRebase = async (): Promise<void> => {
+  const startedAt = Date.now()
+  isRebaseStarting.value = true
+  do {
+    await waitRebasePoll()
+    if (isUnmounted) return
+    await loadStatus()
+    isRebaseStarting.value = false
+  } while ((status.value?.state?.isRebasing || isChecking.value) && Date.now() - startedAt < REBASE_POLL_LIMIT_MS)
+}
 const isSquash = ref(false)
 const isSourceRemoved = ref(true)
 watch(
@@ -268,6 +292,7 @@ const runAction = async (action: 'approve' | 'unapprove' | 'merge' | 'rebase'): 
     } else actionError.value = result.error
     notice.value = result.notice ?? null
     if (!result.isCancelled) await loadStatus()
+    if (action === 'rebase' && !result.error && !result.isCancelled) void followRebase()
   } finally {
     busyAction.value = null
   }
@@ -380,9 +405,11 @@ watch(isDescEditing, onDescEditing)
             </div>
           </div>
           <div class="w merge">
-            <span class="wicon" :style="{ color: hint.isReady ? '#3dd68c' : '#e8b84a' }"><Icon name="pr" :size="16" /></span>
+            <span v-if="isMergeBusy" class="wicon busy"><span class="spin" /></span>
+            <span v-else class="wicon" :style="{ color: hint.isReady ? '#3dd68c' : '#e8b84a' }"><Icon name="pr" :size="16" /></span>
             <div class="wbody">
-              <b>{{ hint.text }}</b>
+              <b>{{ mergeTitle }}</b>
+              <small v-if="status?.state?.mergeError && !isRebasing" class="mergeerr">{{ status.state.mergeError }}</small>
               <div class="opts">
                 <label><input v-model="isSourceRemoved" type="checkbox" />Delete source branch</label>
                 <label><input v-model="isSquash" type="checkbox" />Squash commits</label>
@@ -396,8 +423,8 @@ watch(isDescEditing, onDescEditing)
                 >
                   {{ busyAction === 'merge' ? 'Merging…' : 'Merge' }}
                 </button>
-                <button class="btn sm" :disabled="!!busyAction || isGone" @click="runAction('rebase')">
-                  <Icon name="refresh" :size="13" />{{ busyAction === 'rebase' ? 'Rebasing…' : 'Rebase' }}
+                <button class="btn sm" :disabled="!!busyAction || isGone || isRebasing" @click="runAction('rebase')">
+                  <span v-if="isRebasing" class="spin" /><Icon v-else name="refresh" :size="13" />{{ isRebasing ? 'Rebasing…' : 'Rebase' }}
                 </button>
               </div>
             </div>
@@ -822,6 +849,30 @@ watch(isDescEditing, onDescEditing)
   height: 26px;
   border: 2px solid currentColor;
   border-radius: 50%;
+}
+.wicon.busy {
+  border-color: transparent;
+}
+.spin {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--line-3);
+  border-top-color: var(--info);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+.wicon.busy .spin {
+  width: 16px;
+  height: 16px;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.wbody small.mergeerr {
+  color: var(--danger);
 }
 .wbody {
   flex: 1;

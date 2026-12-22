@@ -2,8 +2,9 @@
 import { ref, computed } from 'vue'
 import type { JiraTicket, MrRow, Session } from '../../types'
 import type { Autonomy } from '../../../../main/orchestrator/orchestrator'
-import { ticketPickRows, mrPickRows, liveLast, repoChoices, autonomyOfChoice, choiceOfAutonomy, type PickRow } from './orchestrator'
+import { ticketPickRows, mrPickRows, liveLast, repoChoices, autonomyOfChoice, choiceOfAutonomy, sortByStatusGroup, statusGroupOf, type PickRow, type StatusGroup } from './orchestrator'
 import { splitTag } from '../../taskview'
+import { lastClosedSession } from '../panel/commandpanel'
 import { reviewLabel } from '../mr/mrs'
 import PriorityIcon from '../ui/PriorityIcon.vue'
 import AutonomySwitch from './AutonomySwitch.vue'
@@ -28,6 +29,14 @@ const mrForTicket = (key: string): MrRow | null => {
   const list = props.mrs.filter((m) => m.ticket === key)
   return list.find((m) => m.author === props.myName) ?? list[0] ?? null
 }
+const groupOfRow = (r: PickRow): StatusGroup =>
+  statusGroupOf({
+    status: ticketOf(r)?.status,
+    category: ticketOf(r)?.statusCategory,
+    isLive: r.isLive,
+    isWorkedOn: !!lastClosedSession(r.key, props.sessions)
+  })
+const sortedTicketRows = computed(() => sortByStatusGroup(ticketRows.value, groupOfRow))
 const picked = ref<Set<string>>(new Set())
 const isStarting = ref(false)
 const error = ref<string | null>(null)
@@ -76,7 +85,7 @@ const start = async (): Promise<void> => {
         <section>
           <h3>Tickets</h3>
           <p v-if="!ticketRows.length" class="hint">No tickets.</p>
-          <label v-for="r in liveLast(ticketRows)" :key="idOf(r)" class="row" :class="{ live: r.isLive, picked: isPicked(r) }">
+          <label v-for="r in sortedTicketRows" :key="idOf(r)" class="row" :class="{ live: r.isLive, picked: isPicked(r), fresh: groupOfRow(r) === 'new' }">
             <input type="checkbox" :checked="isPicked(r)" :disabled="isBlocked(r)" @change="toggle(r)" />
             <span class="main">
               <span class="line">
@@ -98,6 +107,7 @@ const start = async (): Promise<void> => {
             <span v-if="!r.isLive" class="ctrls">
               <span v-if="!r.repo" class="hint">pick a repo</span>
               <select v-model="r.repo" :disabled="isStarting">
+                <option value="" disabled>pick a repo</option>
                 <option v-for="p in roots" :key="p.path" :value="p.path">{{ p.name }}</option>
               </select>
               <AutonomySwitch :value="choiceOfAutonomy(r.autonomy)" @change="(a) => setAutonomy(r, autonomyOfChoice(a))" />
@@ -208,6 +218,13 @@ h3 {
 }
 .row:hover {
   border-color: var(--line-2);
+}
+.row.fresh {
+  border-style: dashed;
+  border-left: 3px solid var(--accent);
+}
+.row.fresh.picked {
+  border-style: solid;
 }
 .row.picked {
   border-color: var(--accent);

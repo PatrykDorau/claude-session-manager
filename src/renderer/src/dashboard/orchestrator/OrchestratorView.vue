@@ -11,7 +11,7 @@ import {
 } from 'vue'
 import type { JiraTicket, MrRow, Session } from '../../types'
 import { LOG_LIMIT, jobId, type Autonomy, type AutonomyChoice, type Job, type OrchestratorState } from '../../../../main/orchestrator/orchestrator'
-import { activityFeed, activityTone, attentionCount, autonomyOfChoice, choiceOf, choiceOfAutonomy, mrPickRows, repoChoices, stateLabel, ticketPickRows, type PickRow } from './orchestrator'
+import { activityFeed, activityTone, attentionCount, autonomyOfChoice, choiceOf, choiceOfAutonomy, groupByStatusGroup, mrPickRows, repoChoices, STATUS_GROUP_LABELS, statusGroupOf, stateLabel, ticketPickRows, type PickRow, type StatusGroup } from './orchestrator'
 import {
   cellKey,
   TICK_MS,
@@ -46,7 +46,7 @@ import {
   type SectionKey,
   type SeenMr
 } from '../panel/commandpanel'
-import { groupByStatus, isDoneStatus, lastClosedSession, matchesQuery,mrOfSession, needsYou, panelSessions, pinStarted, pinnedSessions, readPins, resolvePins, sectionOf, startableRows, togglePin, writePins } from '../panel/commandpanel'
+import { isDoneStatus, lastClosedSession, matchesQuery,mrOfSession, needsYou, panelSessions, pinStarted, pinnedSessions, readPins, resolvePins, sectionOf, startableRows, togglePin, writePins } from '../panel/commandpanel'
 import { STATUS_PILL, stableOrder } from '../panel/stableorder'
 import { moveKey, readOrder, writeOrder } from '../ui/order'
 import {
@@ -77,6 +77,8 @@ import AutonomyMenu from './AutonomyMenu.vue'
 import Icon from '../ui/Icon.vue'
 import TaskTile from '../panel/TaskTile.vue'
 import SessionSearch from '../sessions/SessionSearch.vue'
+import NeedsMeBar from '../panel/NeedsMeBar.vue'
+import { needsMeEntries, type NeedsMeEntry } from '../panel/needsme'
 
 const props = defineProps<{ tickets: JiraTicket[]; mrs: MrRow[]; myName: string | null; sessions: Session[] }>()
 const emit = defineEmits<{
@@ -160,7 +162,7 @@ const mrForTicket = (key: string | undefined): MrRow | null => {
   return list.find((m) => m.author === props.myName) ?? list[0] ?? null
 }
 const mrOf = (s: Session): MrRow | null => reviewOf(s) ?? mrForTicket(s.ticket?.toUpperCase())
-const titleOf = (s: Session): string => reviewOf(s)?.title ?? ticketOf(s)?.summary ?? jobOf(s)?.title ?? s.name ?? s.firstPrompt ?? ''
+const titleOf = (s: Session): string => reviewOf(s)?.title ?? ticketOf(s)?.summary ?? s.jiraSummary ?? jobOf(s)?.title ?? s.name ?? s.firstPrompt ?? ''
 const labelOf = (s: Session): string => {
   const review = reviewOf(s)
   return review ? `!${review.iid}` : (s.ticket ?? s.name ?? s.id.slice(0, 8))
@@ -246,6 +248,9 @@ const commitSeenAt = (next: Record<string, number>): void => {
 }
 const isUnseenTurn = (s: Session): boolean => isTurnUnseen(s, turnEndedAt.value, seenAt.value)
 const needsAttention = (s: Session): boolean => needsYou(s) || isUnseenTurn(s)
+const listNeedsMe = (): NeedsMeEntry[] =>
+  needsMeEntries(live.value, isUnseenTurn, waitingSince.value, turnEndedAt.value, now.value)
+const needsMe = computed(listNeedsMe)
 const markTurnSeenOf = (s: Session): void => {
   if (isUnseenTurn(s)) commitSeenAt(markTurnSeen(seenAt.value, s.id, Date.now()))
 }
@@ -345,7 +350,9 @@ const remove = (job: Job): void => {
   void window.api.removeJob(job.id)
 }
 const stop = (s: Session): void => {
-  if (window.confirm(`Stop the session ${labelOf(s)}?`)) void window.api.closeSession(s.id)
+  if (!window.confirm(`Stop the session ${labelOf(s)}?`)) return
+  void window.api.closeSession(s.id)
+  window.api.cancelPrintTakeOver(s.id)
 }
 const sleepNow = async (s: Session): Promise<void> => {
   if (!window.confirm(`Put the session ${labelOf(s)} to sleep? The Claude process stops and the session stays on the list.`)) return
@@ -374,7 +381,18 @@ const doneCsv = window.api.getSettings().jiraDoneStatuses
 const shownTicketRows = computed(() =>
   ticketRows.value.filter((r) => !isDoneStatus(ticketRowOf(r)?.status, doneCsv) && matchesQuery(query.value, [r.key, r.title, ticketRowOf(r)?.status]))
 )
-const ticketGroups = computed(() => groupByStatus(shownTicketRows.value, (r) => ticketRowOf(r)?.status))
+const isJobOfRow = (r: PickRow): ((j: { key: string }) => boolean) => {
+  const isOfRow = (j: { key: string }): boolean => j.key === r.key
+  return isOfRow
+}
+const groupOfRow = (r: PickRow): StatusGroup =>
+  statusGroupOf({
+    status: ticketRowOf(r)?.status,
+    category: ticketRowOf(r)?.statusCategory,
+    isLive: r.isLive,
+    isWorkedOn: !!resumableOf(r) || jobs.value.some(isJobOfRow(r))
+  })
+const ticketGroups = computed(() => groupByStatusGroup(shownTicketRows.value, groupOfRow))
 const shownMrRows = computed(() =>
   mrRows.value.filter((r) => matchesQuery(query.value, [r.key, r.title, mrRowOf(r)?.projectName, mrRowOf(r)?.author, `!${mrRowOf(r)?.iid}`]))
 )
@@ -634,6 +652,12 @@ const pickSearch = async (id: string): Promise<void> => {
   const revealPicked = (): void => revealSession(id)
   requestAnimationFrame(revealPicked)
 }
+const pickNeedsMe = (id: string): void => {
+  const isPicked = (s: Session): boolean => s.id === id
+  const picked = live.value.find(isPicked)
+  if (picked) markTurnSeenOf(picked)
+  void pickSearch(id)
+}
 const pickSide = async (s: Session, e: MouseEvent): Promise<void> => {
   const isControlClick =
     e.target instanceof Element &&
@@ -834,10 +858,10 @@ onBeforeUnmount(leavePanel)
         <h3 class="fold" @click="isNotStartedOpen = !isNotStartedOpen">{{ isNotStartedOpen ? '▾' : '▸' }} Not started ({{ shownTicketRows.length + shownMrRows.length }})</h3>
         <template v-if="isNotStartedOpen">
           <input v-model="query" class="search" type="search" placeholder="Search key, title, status, project…" />
-          <template v-for="g in ticketGroups" :key="g.status">
-          <h4 class="fold" @click="toggleGroup(g.status)">{{ collapsedGroups.has(g.status) ? '▸' : '▾' }} {{ g.status }} <span>{{ g.rows.length }}</span></h4>
-          <template v-if="!collapsedGroups.has(g.status)">
-          <div v-for="r in g.rows" :key="`t:${r.key}`" class="row idle">
+          <template v-for="g in ticketGroups" :key="g.group">
+          <h4 class="fold" @click="toggleGroup(g.group)">{{ collapsedGroups.has(g.group) ? '▸' : '▾' }} {{ STATUS_GROUP_LABELS[g.group] }} <span>{{ g.rows.length }}</span></h4>
+          <template v-if="!collapsedGroups.has(g.group)">
+          <div v-for="r in g.rows" :key="`t:${r.key}`" class="row idle" :class="{ fresh: g.group === 'new' }">
             <div class="line">
               <PriorityIcon :name="ticketRowOf(r)?.priority" />
               <span class="key plain">{{ r.key }}</span>
@@ -857,6 +881,7 @@ onBeforeUnmount(leavePanel)
             </div>
             <div class="actions">
               <select class="repo" :value="repoOf(r) ?? ''" title="Repository" @change="repoPicks = { ...repoPicks, [r.key]: ($event.target as HTMLSelectElement).value }">
+                <option value="" disabled>pick a repo</option>
                 <option v-for="p in roots" :key="p.path" :value="p.path">{{ p.name }}</option>
               </select>
               <AutonomyMenu is-compact :value="choiceOfAutonomy(autonomyOf(r))"@change="(a) => pickAutonomy(r, autonomyOfChoice(a))" />
@@ -913,6 +938,15 @@ onBeforeUnmount(leavePanel)
         </div>
       </section>
       <section v-show="view !== 'activity'" class="grids">
+        <NeedsMeBar
+          v-if="view !== 'activity'"
+          :entries="needsMe"
+          :label-of="labelOf"
+          :title-of="titleOf"
+          :identity-of="identityFor"
+          :now="now"
+          @pick="pickNeedsMe"
+        />
         <button
           v-if="isFullScreen"
           class="link exit-full"
@@ -1182,7 +1216,6 @@ onBeforeUnmount(leavePanel)
 .ident {
   --edge: var(--id-color);
 }
-.ident .chips,
 .ident .actions {
   margin-top: 6px;
 }
@@ -1306,6 +1339,10 @@ onBeforeUnmount(leavePanel)
 }
 .row.idle {
   background: var(--bg-1);
+}
+.row.idle.fresh {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg-1));
 }
 .key.plain {
   cursor: default;

@@ -5,6 +5,7 @@ import { buildTaskRows, laneGroups, splitTag, statusLane, type TaskRow } from '.
 import { plainSession } from '../cards'
 import { ago } from '../display'
 import StartSessionPopover from './StartSessionPopover.vue'
+import { preferMain } from '../dashboard/tasks/sideruns'
 
 const props = defineProps<{
   tickets: JiraTicket[]
@@ -36,7 +37,7 @@ const groups = computed(() => {
 })
 const hasJiraRows = computed(() => rows.value.some((r) => r.isFromJira))
 
-const liveSession = (row: TaskRow): Session | undefined => row.sessions.find((s) => s.isLive)
+const liveSession = (row: TaskRow): Session | undefined => preferMain(row.sessions.filter((s) => s.isLive))[0]
 const rowColor = (row: TaskRow): string => (row.isFromJira ? statusLane(row.status).color : OTHER_LANE.color)
 const sessionLabel = (s: Session): string => s.name ?? s.projectName
 const openSession = (s: Session): void => window.api.openSession(plainSession(s))

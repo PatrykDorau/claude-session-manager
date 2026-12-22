@@ -15,13 +15,15 @@ import {
   refusedPrompt,
   refusedPromptAnswer,
   findSessionRef,
+  decideTicketAttach,
   pendingOptions,
   sessionEvents,
   sessionWaitingEvents,
   startRequestOf,
   waitingEvent,
   type DispatchEvent,
-  type SessionEventInput
+  type SessionEventInput,
+  type TicketAttach
 } from '../src/main/orchestrator/dispatcher'
 import type { Job } from '../src/main/orchestrator/orchestrator'
 import { parseTail, pendingPrompt, pendingRawInput, promptRawInput } from '../src/main/sessions/transcript'
@@ -609,6 +611,39 @@ describe('findSessionRef', () => {
     expect(findSessionRef(rows, 'sof-1')).toBe(rows[0])
     expect(findSessionRef(rows, 'SOF-2')).toBeNull()
     expect(findSessionRef(rows, '')).toBeNull()
+  })
+})
+
+describe('decideTicketAttach', () => {
+  const live = [{ id: 'aaaaaaaa-1', label: 'x', ticket: null as string | null }]
+  const attach = (
+    input: Partial<{ session: string; key: string; isForced: boolean }>,
+    rows = live,
+    links = new Map<string, string>(),
+    allIds = rows.map((r) => r.id)
+  ): TicketAttach => decideTicketAttach({ session: 'aaaaaaaa', key: 'SOFKRS-1', isForced: false, ...input }, rows, links, allIds)
+  it('refuses a key that is not a ticket', () => {
+    expect(attach({ key: 'hello' })).toEqual({ error: expect.stringContaining('not a ticket key') })
+  })
+  it('normalises the key', () => {
+    expect(attach({ key: ' sofkrs-12 ' })).toMatchObject({ key: 'SOFKRS-12' })
+  })
+  it('refuses an unknown session', () => {
+    expect(attach({ session: 'deadbeef' }, [])).toEqual({ error: 'unknown or ambiguous session' })
+  })
+  it('follows a continuation to the live session', () => {
+    const rows = [{ id: 'bbbbbbbb-2', label: 'x', ticket: null as string | null }]
+    const links = new Map([['aaaaaaaa-1', 'bbbbbbbb-2']])
+    expect(attach({}, rows, links, ['aaaaaaaa-1', 'bbbbbbbb-2'])).toMatchObject({ sessionId: 'bbbbbbbb-2' })
+  })
+  it('refuses to replace another ticket without force', () => {
+    const rows = [{ id: 'aaaaaaaa-1', label: 'x', ticket: 'SOFKRS-1' }]
+    expect(attach({ key: 'SOFKRS-2' }, rows)).toEqual({ error: expect.stringContaining('SOFKRS-1') })
+    expect(attach({ key: 'SOFKRS-2', isForced: true }, rows)).toMatchObject({ key: 'SOFKRS-2', isUnchanged: false })
+  })
+  it('same ticket again is unchanged', () => {
+    const rows = [{ id: 'aaaaaaaa-1', label: 'x', ticket: 'SOFKRS-2' }]
+    expect(attach({ key: 'SOFKRS-2' }, rows)).toMatchObject({ isUnchanged: true })
   })
 })
 

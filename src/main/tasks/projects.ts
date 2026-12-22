@@ -47,6 +47,35 @@ const folderName = (path: string): string => {
   return segments[segments.length - 1] ?? path
 }
 
+const hintWords = (key: string, title: string): string[] => {
+  const prefix = ticketPrefix(key).toLowerCase().replace(/^sof/, '')
+  const tagWords = (ticketTag(title)?.toLowerCase() ?? '').split(/[_-]/).filter(Boolean)
+  const joins: string[] = []
+  for (let from = 0; from < tagWords.length; from++) {
+    for (let to = from + 2; to <= tagWords.length; to++) joins.push(tagWords.slice(from, to).join(''))
+  }
+  return [...new Set([prefix, ...tagWords, ...joins].filter(Boolean))]
+}
+
+export const hintRepo = (
+  key: string,
+  title: string,
+  roots: { path: string; name: string }[]
+): string | null => {
+  const words = hintWords(key, title)
+  const scoreOf = (root: { name: string }): number => {
+    const segments = root.name.toLowerCase().split(/[-_]/)
+    const isSegment = (word: string): boolean => segments.includes(word)
+    return words.filter(isSegment).length
+  }
+  const scores = roots.map(scoreOf)
+  const best = Math.max(0, ...scores)
+  if (best < 2) return null
+  const bestIndexOf = (score: number, index: number): number[] => (score === best ? [index] : [])
+  const bestIndexes = scores.flatMap(bestIndexOf)
+  return bestIndexes.length === 1 ? roots[bestIndexes[0]].path : null
+}
+
 export const learnRule = (
   projects: Project[],
   key: string,

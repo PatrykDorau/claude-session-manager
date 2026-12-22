@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   ticketTag,
+  hintRepo,
   resolveProject,
   learnRule,
   migrateRepoByPrefix
@@ -69,5 +70,45 @@ describe('projects', () => {
   })
   it('does not resurrect projects once repoByPrefix was cleared after migrating', () => {
     expect(migrateRepoByPrefix([], {})).toEqual([])
+  })
+})
+
+describe('hintRepo', () => {
+  const roots = [
+    { path: 'C:/p/tigo-fo-web', name: 'tigo-fo-web' },
+    { path: 'C:/p/tigo-fo-smarttv', name: 'tigo-fo-smarttv' },
+    { path: 'C:/p/krs-fo-smarttv', name: 'krs-fo-smarttv' }
+  ]
+  it('matches the joined tag word and the prefix word', () => {
+    expect(hintRepo('SOFKRS-1', '[FO_SMART_TV] x', roots)).toBe('C:/p/krs-fo-smarttv')
+  })
+  it('matches a web tag', () => {
+    expect(hintRepo('SOFTIGO-2', '[FO_WEB] x', roots)).toBe('C:/p/tigo-fo-web')
+  })
+  it('returns null on a tie', () => {
+    expect(hintRepo('SOFRMPT-3', '[FO_SMART_TV] x', roots)).toBeNull()
+  })
+  it('returns null when nothing matches', () => {
+    expect(hintRepo('SOFXYZ-4', 'no tag', roots)).toBeNull()
+  })
+})
+
+describe('hintRepo weak matches', () => {
+  const roots = [
+    { path: 'C:/p/tigo-fo-web', name: 'tigo-fo-web' },
+    { path: 'C:/p/krs-fo-smarttv', name: 'krs-fo-smarttv' },
+    { path: 'C:/p/info-tools', name: 'info-tools' }
+  ]
+  it('returns null for a single weak word', () => {
+    expect(hintRepo('SOFXYZ-5', '[BO_WEB] x', roots)).toBeNull()
+  })
+  it('returns null for empty roots', () => {
+    expect(hintRepo('SOFKRS-1', '[FO_SMART_TV] x', [])).toBeNull()
+  })
+  it('returns null when only the prefix matches', () => {
+    expect(hintRepo('SOFKRS-9', 'no tag', roots)).toBeNull()
+  })
+  it('does not match inside a segment', () => {
+    expect(hintRepo('SOFXYZ-6', '[FO_X] x', [{ path: 'C:/p/info', name: 'info' }])).toBeNull()
   })
 })

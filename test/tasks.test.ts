@@ -194,6 +194,20 @@ describe('parseSearch — issue type', () => {
   })
 })
 
+describe('parseSearch — status category', () => {
+  it('reads the status category when Jira sends it and omits it otherwise', () => {
+    const json = {
+      issues: [
+        { key: 'A-1', fields: { summary: 'Fix', status: { name: 'To Do', statusCategory: { key: 'new' } } } },
+        { key: 'A-2', fields: { summary: 'Fix', status: { name: 'To Do' } } }
+      ]
+    }
+    const [categorized, plain] = parseSearch(json)
+    expect(categorized.statusCategory).toBe('new')
+    expect('statusCategory' in plain).toBe(false)
+  })
+})
+
 describe('taskContext', () => {
   it('tells the session where to work, which base to use and how to get the server', () => {
     const worktree = String.raw`C:\repo\.claude\worktrees\ACWEB-2537`

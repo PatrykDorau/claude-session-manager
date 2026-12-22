@@ -187,6 +187,65 @@ export const ideRefFiles = async (cwd: string, source: string): Promise<string[]
   return res.isOk ? res.out.split(/\r?\n/).filter((p) => p && !isNoisePath(p)) : []
 }
 
+export const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+
+export const isCommitSha = (sha: string): boolean => /^[0-9a-f]{7,40}$/.test(sha)
+
+export const commitBase = async (cwd: string, sha: string): Promise<string | null> => {
+  if (!isCommitSha(sha)) return null
+  const commit = await runGit(cwd, ['rev-parse', '--verify', '--quiet', `${sha}^{commit}`])
+  if (!commit.isOk || !commit.out.trim()) return null
+  const parent = await runGit(cwd, ['rev-parse', '--verify', '--quiet', `${sha}^1`])
+  return parent.isOk && parent.out.trim() ? parent.out.trim() : EMPTY_TREE
+}
+
+export const ideCommitChanges = async (cwd: string, sha: string): Promise<BranchChanges> => {
+  const base = await commitBase(cwd, sha)
+  if (!base) return { branch: sha.slice(0, 8), target: '', base: '', files: [], isReadOnly: true }
+  const [diff, numstat, raw] = await Promise.all([
+    runGit(cwd, ['diff', '--name-status', base, sha]),
+    runGit(cwd, ['diff', '--numstat', base, sha]),
+    runGit(cwd, ['diff', '--raw', base, sha])
+  ])
+  const counts = parseNumstat(numstat.out)
+  const blobs = parseRawBlobs(raw.out)
+  const isShown = (f: ChangedFile): boolean => !isNoisePath(f.path)
+  const withCounts = (f: ChangedFile): ChangedFile => ({
+    ...f,
+    ...(counts.get(f.path) ?? { added: null, removed: null }),
+    contentId: blobs.get(f.path) ?? null
+  })
+  const files = parseNameStatus(diff.out).filter(isShown).map(withCounts)
+  return {
+    branch: sha.slice(0, 8),
+    target: base.slice(0, 8),
+    base: base.slice(0, 8),
+    files,
+    isReadOnly: true
+  }
+}
+
+export const ideReadCommit = async (
+  cwd: string,
+  sha: string,
+  rel: string,
+  isBase: boolean
+): Promise<string | null> => {
+  if (!isCommitSha(sha) || !safeRelPath(cwd, rel)) return null
+  const ref = isBase ? await commitBase(cwd, sha) : sha
+  if (!ref) return null
+  if (ref === EMPTY_TREE) return ''
+  const res = await runGit(cwd, ['show', `${ref}:${rel}`])
+  return res.isOk ? res.out : null
+}
+
+export const ideCommitFiles = async (cwd: string, sha: string): Promise<string[]> => {
+  if (!isCommitSha(sha)) return []
+  const res = await runGit(cwd, ['ls-tree', '-r', '--name-only', sha])
+  const isShown = (p: string): boolean => Boolean(p) && !isNoisePath(p)
+  return res.isOk ? res.out.split(/\r?\n/).filter(isShown) : []
+}
+
 export const ideReadHead = async (cwd: string, rel: string, isLastCommit = false): Promise<string> => {
   if (!safeRelPath(cwd, rel)) return ''
   const { base } = isLastCommit ? { base: 'HEAD' } : await diffBase(cwd)

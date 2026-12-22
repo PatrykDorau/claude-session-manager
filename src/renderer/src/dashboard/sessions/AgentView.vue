@@ -4,6 +4,7 @@ import type { AgentGroup, AgentNode, AgentStep, Session } from '../../types'
 import { ago } from '../../display'
 import { STATE_LOOK, MODEL_LOOK, groupLabel } from './agenttree'
 import Icon from '../ui/Icon.vue'
+import StepList from './StepList.vue'
 
 const props = defineProps<{ group: AgentGroup; session: Session | undefined }>()
 const emit = defineEmits<{ 'open-ticket': [key: string] }>()
@@ -94,15 +95,7 @@ onBeforeUnmount(() => {
           </header>
           <p v-if="steps === null" class="muted">Loading the run…</p>
           <p v-else-if="!steps.length" class="muted">This run has no messages yet.</p>
-          <ol v-else class="steps">
-            <li v-for="(s, i) in steps" :key="i" :class="s.role">
-              <div class="who">{{ s.role === 'user' ? (i === 0 ? 'Brief' : 'Input') : 'Agent' }}</div>
-              <p v-if="s.text" class="txt">{{ s.text }}</p>
-              <div v-if="s.tools.length" class="tchips">
-                <span v-for="(t, j) in s.tools" :key="j" class="tchip">{{ t }}</span>
-              </div>
-            </li>
-          </ol>
+          <StepList v-else :steps="steps" />
         </template>
         <div v-else class="muted center">Pick an agent to read its run.</div>
       </section>
@@ -375,51 +368,6 @@ onBeforeUnmount(() => {
 .iconbtn:hover {
   color: var(--text);
   background: var(--bg-3);
-}
-.steps {
-  flex: 1;
-  overflow-y: auto;
-  list-style: none;
-  margin: 0;
-  padding: 12px 18px 24px;
-}
-.steps li {
-  padding: 10px 0;
-  border-bottom: 1px solid var(--line);
-}
-.who {
-  margin-bottom: 4px;
-  font: 600 11.5px var(--font-ui);
-  color: var(--text-4);
-}
-.steps li.user .who {
-  color: var(--info);
-}
-.txt {
-  margin: 0;
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--text-2);
-  user-select: text;
-}
-.tchips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 6px;
-}
-.tchip {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 1px 7px;
-  font: 11.5px var(--font-mono);
-  color: var(--text-3);
-  background: var(--bg-3);
-  border-radius: 5px;
 }
 .muted {
   margin: 16px;

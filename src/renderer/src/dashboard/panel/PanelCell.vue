@@ -29,6 +29,7 @@ const sleepSession = async (): Promise<void> => {
 }
 const stopSession = async (): Promise<void> => {
   sessionError.value = (await window.api.closeSession(props.session.id)).error
+  if (!sessionError.value) window.api.cancelPrintTakeOver(props.session.id)
 }
 const isPaletteOpen = ref(false)
 const pickColor = (color: string | null): void => {
@@ -92,7 +93,8 @@ const setAutonomy = async (autonomy: AutonomyChoice): Promise<void> => {
       session.status,
       {
         'is-waiting': waitingSince !== null,
-        'is-calling': waitingSince !== null && !isAcknowledged
+        'is-calling': waitingSince !== null && !isAcknowledged,
+        'is-turn-unseen': isTurnUnseen && waitingSince === null
       }
     ]"
     :style="{ '--id-color': identity.color }"
@@ -101,6 +103,22 @@ const setAutonomy = async (autonomy: AutonomyChoice): Promise<void> => {
     <header class="bar">
       <div class="row1" title="Drag to move this session in the grid">
         <span class="grip">⠿</span>
+        <span
+          v-if="waitingSince !== null"
+          class="attn waiting"
+          title="Waits for you"
+          aria-label="Waits for you"
+        >
+          <Icon name="alert" :size="14" />
+        </span>
+        <span
+          v-else-if="isTurnUnseen"
+          class="attn turn"
+          title="Finished turn, not checked yet"
+          aria-label="Finished turn, not checked yet"
+        >
+          <Icon name="flag" :size="14" />
+        </span>
         <IdentityMark :identity="identity" />
         <button class="key" :title="`Open ${session.ticket ?? session.name ?? 'session'}`" @click="openTask">{{ session.ticket ?? session.name ?? session.id.slice(0, 8) }}</button>
         <input v-if="isEditing" ref="titleInput" v-model="draftTitle" class="title-edit" @keydown.enter="saveTitle" @keydown.esc="isEditing = false" @blur="saveTitle" />
@@ -184,7 +202,7 @@ const setAutonomy = async (autonomy: AutonomyChoice): Promise<void> => {
       </div>
     </header>
     <div class="term" @pointerdown.capture="focusTerminal" @keydown.capture="focusTerminal">
-      <ClaudeTerminal ref="terminal" :data-activity-ticket="session.ticket ?? ''" :session-id="session.id" :project-name="session.projectName" :is-auto-resume="isAutoResume" :slept-at="session.sleptAt" @mode="setMode" />
+      <ClaudeTerminal ref="terminal" :data-activity-ticket="session.ticket ?? ''" :session-id="session.id" :project-name="session.projectName" :is-auto-resume="isAutoResume" :slept-at="session.sleptAt" :is-side-run="session.isSideRun" @mode="setMode" />
     </div>
   </section>
 </template>
@@ -240,6 +258,22 @@ const setAutonomy = async (autonomy: AutonomyChoice): Promise<void> => {
   color: var(--text);
   border: 1px solid var(--ok);
   border-radius: 9px;
+}
+.cell.is-turn-unseen {
+  border-color: var(--ok);
+  outline: 3px dashed color-mix(in srgb, var(--ok) 55%, transparent);
+  outline-offset: -5px;
+}
+.attn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+.attn.waiting {
+  color: var(--warn);
+}
+.attn.turn {
+  color: var(--ok);
 }
 .cell .bar {
   background: color-mix(in srgb, var(--id-color) 12%, var(--bg-3));

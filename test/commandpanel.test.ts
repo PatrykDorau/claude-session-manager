@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { layoutKey, columnsKey, parseLayout, followLayout, readColumns, writeColumns, DEFAULT_TILE, panelSessions, lastClosedSession, followPin, resolveSession, pinnedSessions, togglePin, gridColumns, resolvePins, needsYou, parsePins, mrOfSession, startableRows, pinStarted, isDoneStatus, matchesQuery, groupByStatus, movePin, cellKey, parseCellLooks, crCandidates, sectionOf, isNewActivity, newNotesCount, readSeen, baselineSeen, markSeen, groupSections, trackWorkingSince, orderBySince, trackWaitingSince, pruneAcknowledged, formatWait, panelShortcut, assignIdentities, identityOf, IDENTITY_COLORS, IDENTITY_ICONS, IDENTITY_LETTERS, readIdentities, stageOf, matchSessions, isRecentSession } from '../src/renderer/src/dashboard/panel/commandpanel'
+import { layoutKey, columnsKey, parseLayout, followLayout, readColumns, writeColumns, DEFAULT_TILE, panelSessions, lastClosedSession, followPin, resolveSession, pinnedSessions, togglePin, gridColumns, resolvePins, needsYou, parsePins, mrOfSession, startableRows, pinStarted, isDoneStatus, matchesQuery, movePin, cellKey, parseCellLooks, crCandidates, sectionOf, isNewActivity, newNotesCount, readSeen, baselineSeen, markSeen, groupSections, trackWorkingSince, orderBySince, trackWaitingSince, pruneAcknowledged, formatWait, panelShortcut, assignIdentities, identityOf, IDENTITY_COLORS, IDENTITY_ICONS, IDENTITY_LETTERS, readIdentities, stageOf, matchSessions, isRecentSession } from '../src/renderer/src/dashboard/panel/commandpanel'
 import type { MrRow, Session } from '../src/renderer/src/types'
 import type { SeenMr } from '../src/renderer/src/dashboard/panel/commandpanel'
 import type { PickRow } from '../src/renderer/src/dashboard/orchestrator/orchestrator'
@@ -137,17 +137,6 @@ describe('matchesQuery', () => {
     expect(matchesQuery('fav 4024', ['ACAPP-4024', 'Favorite channels'])).toBe(true)
     expect(matchesQuery('fav 9999', ['ACAPP-4024', 'Favorite channels'])).toBe(false)
     expect(matchesQuery('  ', ['x'])).toBe(true)
-  })
-})
-
-describe('groupByStatus', () => {
-  it('groups rows by status in first-seen order, missing status last as Other', () => {
-    const rows = [{ k: 1, s: 'B' }, { k: 2, s: null }, { k: 3, s: 'A' }, { k: 4, s: 'B' }]
-    expect(groupByStatus(rows, (r) => r.s)).toEqual([
-      { status: 'B', rows: [rows[0], rows[3]] },
-      { status: 'A', rows: [rows[2]] },
-      { status: 'Other', rows: [rows[1]] }
-    ])
   })
 })
 

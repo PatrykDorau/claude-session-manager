@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import type { TaskRow } from '../taskview'
+import { preferMain } from '../dashboard/tasks/sideruns'
 
 const props = defineProps<{ row: TaskRow; isBackgroundOnly?: boolean }>()
 const emit = defineEmits<{ close: []; started: [sessionId: string | null]; resume: [sessionId: string] }>()
@@ -15,7 +16,7 @@ const findSessionRoot = (): string | undefined => {
   const root = toKey(cut >= 0 ? path.slice(0, cut) : path)
   return roots.value.find((r) => toKey(r.path) === root)?.path
 }
-const repo = ref(findSessionRoot() ?? repos.byTicket[props.row.key] ?? roots.value[0]?.path ?? '')
+const repo = ref(findSessionRoot() ?? repos.byTicket[props.row.key] ?? repos.hintByTicket[props.row.key] ?? roots.value[0]?.path ?? '')
 const mode = ref<'vscode' | 'background'>(props.isBackgroundOnly ? 'background' : 'vscode')
 const isStarting = ref(false)
 const error = ref<string | null>(null)
@@ -30,7 +31,7 @@ const pickOtherRepo = async (): Promise<void> => {
 }
 
 const resumeLatest = (): void => {
-  emit('resume', props.row.sessions[0].id)
+  emit('resume', preferMain(props.row.sessions)[0].id)
   emit('close')
 }
 

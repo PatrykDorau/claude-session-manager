@@ -48,9 +48,11 @@ export interface Session {
   repo?: string | null
   finished?: boolean
   jiraStatus?: string | null
+  jiraSummary?: string | null
   manualTicket?: boolean
   continuedAs?: string | null
   isFolderMissing: boolean
+  isSideRun: boolean
 }
 
 export type RestoreSource = { kind: 'local'; branch: string } | { kind: 'origin'; branch: string } | { kind: 'develop' } | { kind: 'none' }
@@ -87,11 +89,12 @@ export interface JiraTicket {
   key: string
   summary: string
   status: string
+  statusCategory?: string
   priority?: string
   type?: string
 }
 
-export type TerminalMode = 'attach' | 'resume' | 'external' | 'elsewhere'
+export type TerminalMode = 'attach' | 'resume' | 'external' | 'elsewhere' | 'print'
 
 export interface PromptOption {
   key: string
@@ -337,6 +340,73 @@ export interface BranchChanges {
   uncommittedCounts?: Record<string, { added: number | null; removed: number | null }>
 }
 
+export interface TicketRepo {
+  path: string
+  label: string
+  branch: string | null
+  isTicketBranch: boolean
+  isManual: boolean
+  count: number
+  taskPaths: string[]
+}
+
+export type HistorySince = '7d' | '30d' | '90d' | '1y' | 'all'
+
+export interface HistoryQuery {
+  text: string
+  repo: string | null
+  author: string | null
+  since: HistorySince
+}
+
+export type QueryKind = 'ticket' | 'hash' | 'text' | 'empty'
+
+export interface CommitHit {
+  repo: string
+  repoName: string
+  sha: string
+  parents: string[]
+  author: string
+  email: string
+  committedAt: number
+  authoredAt: number
+  subject: string
+}
+
+export interface RepoInfo {
+  path: string
+  name: string
+}
+
+export interface SearchResult {
+  hits: CommitHit[]
+  isTruncated: boolean
+  kind: QueryKind
+}
+
+export type LineState = 'yes' | 'copy' | 'no'
+
+export interface LineContainment {
+  ref: string
+  label: string
+  state: LineState
+  copySha: string | null
+}
+
+export interface TicketRepoSummary {
+  repo: string
+  repoName: string
+  key: string
+  count: number
+  lines: { label: string; contained: number }[]
+}
+
+export interface Freshness {
+  repo: string
+  fetchedAt: number | null
+  error: string | null
+  isFetching: boolean
+}
 
 export interface FlowStep {
   step: number
@@ -436,6 +506,11 @@ export interface AgentStep {
   tools: string[]
 }
 
+export interface SessionSteps {
+  steps: AgentStep[]
+  isRunning: boolean
+}
+
 export interface MrState {
   state: string
   mergeStatus: string
@@ -444,6 +519,8 @@ export interface MrState {
   behind: number
   pipeline: string | null
   canMerge: boolean
+  isRebasing: boolean
+  mergeError: string | null
 }
 
 export interface MrApprovals {

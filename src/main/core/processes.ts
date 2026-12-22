@@ -38,12 +38,16 @@ export async function gitDirty(folder: string): Promise<boolean> {
 
 export const runGit = (
   cwd: string,
-  args: string[]
+  args: string[],
+  env?: Record<string, string>
 ): Promise<{ isOk: boolean; out: string; err: string }> =>
   new Promise((resolve) => {
     let out = ''
     let err = ''
-    const p = spawn('git', ['-C', cwd, ...args], { windowsHide: true })
+    const options = env
+      ? { windowsHide: true, env: { ...process.env, ...env } }
+      : { windowsHide: true }
+    const p = spawn('git', ['-C', cwd, ...args], options)
     p.stdout.on('data', (d) => (out += d.toString()))
     p.stderr.on('data', (d) => (err += d.toString()))
     p.on('error', (e) => resolve({ isOk: false, out, err: e.message }))
@@ -123,6 +127,7 @@ export interface AgentInfo {
   status: string
   name: string | null
   isRunning: boolean
+  pid: number | null
 }
 
 interface RawAgent {
@@ -159,7 +164,8 @@ export async function listAgents(): Promise<AgentInfo[] | null> {
               kind: a.kind ?? 'interactive',
               status: a.status ?? 'idle',
               name: a.name ?? null,
-              isRunning: isRunningAgent(a)
+              isRunning: isRunningAgent(a),
+              pid: a.pid ?? null
             }))
         )
       } catch {

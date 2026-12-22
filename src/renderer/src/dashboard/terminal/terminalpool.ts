@@ -1,6 +1,7 @@
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { attachClipboard } from './termclipboard'
+import { attachLinks } from './termlinks'
 import { nextReconnectingSince } from './reconnect'
 
 export interface PooledTerminal {
@@ -15,6 +16,7 @@ export interface PooledTerminal {
   onExit: Set<(code: number) => void>
   onDetach: Set<() => void>
   onAttach: Set<() => void>
+  onStop: Set<() => void>
   reconnectingSince: number | null
   onReconnect: Set<() => void>
 }
@@ -63,6 +65,14 @@ const listen = (): void => {
     entry.onDetach.forEach(runCallback)
   }
   window.api.onPtyDetached(onDetached)
+  const onStopped = (id: string): void => {
+    const entry = pool.get(id)
+    if (!entry) return
+    entry.isAttached = false
+    entry.isWaitingToAttach = false
+    entry.onStop.forEach(runCallback)
+  }
+  window.api.onPtyStopped(onStopped)
   const onAttached = (id: string, cols: number, rows: number): void => {
     const entry = pool.get(id)
     if (!entry || entry.isAttached) return
@@ -73,6 +83,21 @@ const listen = (): void => {
     entry.onAttach.forEach(runCallback)
   }
   window.api.onPtyAttached(onAttached)
+  watchPixelRatio()
+}
+
+const refitShown = (entry: PooledTerminal): void => {
+  if (isShown(entry)) refitTerminal(entry)
+}
+
+const watchPixelRatio = (): void => {
+  const onRatioChange = (): void => {
+    pool.forEach(refitShown)
+    watchPixelRatio()
+  }
+  window
+    .matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`)
+    .addEventListener('change', onRatioChange, { once: true })
 }
 
 const HEARTBEAT_MS = 60_000
@@ -117,7 +142,7 @@ export const acquireTerminal = (sessionId: string): PooledTerminal => {
   })
   const fit = new FitAddon()
   term.loadAddon(fit)
-  const entry: PooledTerminal = { term, fit, element, isAttached: false, isWaitingToAttach: false, openedAt: 0, detachedAt: 0, users: 1, onExit: new Set(), onDetach: new Set(), onAttach: new Set(), reconnectingSince: null, onReconnect: new Set() }
+  const entry: PooledTerminal = { term, fit, element, isAttached: false, isWaitingToAttach: false, openedAt: 0, detachedAt: 0, users: 1, onExit: new Set(), onDetach: new Set(), onAttach: new Set(), onStop: new Set(), reconnectingSince: null, onReconnect: new Set() }
   term.onData((data) => window.api.writeTerminal(keys.get(entry) ?? sessionId, data))
   pool.set(sessionId, entry)
   keys.set(entry, sessionId)
@@ -127,12 +152,22 @@ export const acquireTerminal = (sessionId: string): PooledTerminal => {
 export const syncPtySize = (entry: PooledTerminal, sessionId: string): void =>
   window.api.resizeTerminal(keys.get(entry) ?? sessionId, entry.term.cols, entry.term.rows)
 
+export const refitTerminal = (entry: PooledTerminal): void => {
+  if (!entry.element.isConnected) return
+  entry.term.resize(entry.term.cols, entry.term.rows)
+  entry.fit.fit()
+  const key = keys.get(entry)
+  if (key) syncPtySize(entry, key)
+}
+
 export const showTerminalIn = (entry: PooledTerminal, host: HTMLElement): void => {
   if (entry.element.parentElement === host) return
   host.appendChild(entry.element)
   if (!entry.term.element) {
     entry.term.open(entry.element)
-    attachClipboard(entry.term, entry.element)
+    const refitThis = (): void => refitTerminal(entry)
+    attachClipboard(entry.term, entry.element, refitThis)
+    attachLinks(entry.term)
   }
 }
 

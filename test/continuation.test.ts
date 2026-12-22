@@ -97,6 +97,7 @@ describe('carryOver', () => {
     ticketOverride: { [A]: 'X-1' },
     names: { [A]: 'X-1 fix' },
     watched: [A],
+    sideRuns: [A],
     pane: { [A]: { window: 1, slot: 0 } }
   }
 
@@ -106,7 +107,12 @@ describe('carryOver', () => {
     expect(out.ticketOverride[B]).toBe('X-1')
     expect(out.names[B]).toBe('X-1 fix')
     expect(out.watched).toEqual([A, B])
+    expect(out.sideRuns).toEqual([A, B])
     expect(out.pane[B]).toEqual({ window: 1, slot: 0 })
+  })
+
+  it('does not mark the new id as a side run when the old one was not', () => {
+    expect(carryOver({ ...state, sideRuns: [] }, A, B).sideRuns).toEqual([])
   })
 
   it('keeps what the new id already has', () => {

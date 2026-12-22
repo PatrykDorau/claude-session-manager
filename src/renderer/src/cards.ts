@@ -2,6 +2,7 @@ import { toRaw } from 'vue'
 import type { Session, Status, TaskMeta } from './types'
 import { RANK, sortSessions, type SortMode } from './sort'
 import { matchesQuery } from './filter'
+import { preferMain } from './dashboard/tasks/sideruns'
 
 export interface Card {
   ticket: string
@@ -38,7 +39,7 @@ export function buildCards(sessions: Session[], tasks: Record<string, TaskMeta>)
 }
 
 export function primarySession(card: Card): Session {
-  return card.sessions[0]
+  return preferMain(card.sessions)[0]
 }
 
 export function splitSections(
@@ -60,7 +61,7 @@ export function sortCards(cards: Card[], mode: SortMode): Card[] {
     if (mode === 'recency') return b.lastActive - a.lastActive
     if (mode === 'project')
       return a.projects[0].localeCompare(b.projects[0]) || b.lastActive - a.lastActive
-    return byUrgency(primarySession(a), primarySession(b))
+    return byUrgency(a.sessions[0], b.sessions[0])
   }
   return [...cards].sort(
     (a, b) =>

@@ -48,10 +48,13 @@ describe('parseMrState', () => {
         head_pipeline: { status: 'success' },
         user: { can_merge: true }
       })
-    ).toEqual({ state: 'opened', mergeStatus: 'mergeable', isMergeable: true, hasConflicts: false, behind: 3, pipeline: 'success', canMerge: true })
+    ).toEqual({ state: 'opened', mergeStatus: 'mergeable', isMergeable: true, hasConflicts: false, behind: 3, pipeline: 'success', canMerge: true, isRebasing: false, mergeError: null })
+  })
+  it('reads a rebase in progress and the last merge error', () => {
+    expect(parseMrState({ rebase_in_progress: true, merge_error: 'Rebase failed' })).toMatchObject({ isRebasing: true, mergeError: 'Rebase failed' })
   })
   it('falls back for missing fields', () => {
-    expect(parseMrState({})).toEqual({ state: '', mergeStatus: '', isMergeable: false, hasConflicts: false, behind: 0, pipeline: null, canMerge: false })
+    expect(parseMrState({})).toEqual({ state: '', mergeStatus: '', isMergeable: false, hasConflicts: false, behind: 0, pipeline: null, canMerge: false, isRebasing: false, mergeError: null })
   })
 })
 

@@ -8,8 +8,10 @@ import type {
   MrStatus,
   AgentGroup,
   AgentStep,
+  SessionSteps,
   CloseCandidate,
   BranchChanges,
+  TicketRepo,
   ChangedFile,
   DevServer,
   ExplainFile,
@@ -38,6 +40,16 @@ import type {
   WorktreeRow,
   WorktreeEntry,
   WorktreeStatus
+} from '../renderer/src/types'
+import type {
+  CommitHit,
+  Freshness,
+  HistoryQuery,
+  HistorySince,
+  LineContainment,
+  RepoInfo,
+  SearchResult,
+  TicketRepoSummary
 } from '../renderer/src/types'
 import type { DayResult } from '../main/insights/timesheet'
 import type { Routine, NewRoutine } from '../main/orchestrator/routines'
@@ -119,7 +131,7 @@ const api = {
   },
   openTaskClaude: (key: string, termId: string, cols: number, rows: number): Promise<{ error: string | null }> =>
     ipcRenderer.invoke('open-task-claude', key, termId, cols, rows),
-  getTaskRepos: (): { roots: { path: string; name: string }[]; byTicket: Record<string, string> } =>
+  getTaskRepos: (): { roots: { path: string; name: string }[]; byTicket: Record<string, string>; hintByTicket: Record<string, string> } =>
     ipcRenderer.sendSync('task-repos'),
   pickRepo: (): Promise<{ repo: { path: string; name: string } | null; error: string | null }> => ipcRenderer.invoke('pick-repo'),
   getVscodeLayout: (): VscodeProfile[] => ipcRenderer.sendSync('vscode-layout-status'),
@@ -219,6 +231,7 @@ const api = {
   setTicket: (id: string, value: string | null): void => {
     ipcRenderer.send('set-ticket', id, value)
   },
+  pinSideRun: (id: string, key: string): Promise<{ error: string | null }> => ipcRenderer.invoke('session-pin-side', id, key),
   onOpenTicketPicker: (cb: (s: Session) => void): void => {
     ipcRenderer.on('open-ticket-picker', (_e, s) => cb(s))
   },
@@ -235,7 +248,7 @@ const api = {
     ipcRenderer.on('resume-failed', (_e, info) => cb(info))
   },
   installHooks: (): { ok: boolean; error?: string } => ipcRenderer.sendSync('install-hooks'),
-  onFocusSession: (cb: (target: { ticket: string | null; sessionId: string }) => void): void => {
+  onFocusSession: (cb: (target: { ticket: string | null; sessionId: string; isTakeOver?: boolean }) => void): void => {
     ipcRenderer.on('focus-session', (_e, target) => cb(target))
   },
   onPlayAlert: (cb: () => void): void => {
@@ -313,6 +326,14 @@ const api = {
     }
     return removeDetached
   },
+  onPtyStopped: (cb: (id: string) => void): (() => void) => {
+    const onStopped = (_e: unknown, id: string): void => cb(id)
+    ipcRenderer.on('pty-stopped', onStopped)
+    const removeStopped = (): void => {
+      ipcRenderer.removeListener('pty-stopped', onStopped)
+    }
+    return removeStopped
+  },
   onPtyAttached: (cb: (id: string, cols: number, rows: number) => void): (() => void) => {
     const onAttached = (_e: unknown, id: string, cols: number, rows: number): void => cb(id, cols, rows)
     ipcRenderer.on('pty-attached', onAttached)
@@ -335,14 +356,54 @@ const api = {
   searchCode: (cwd: string, query: string, scope: string, isWord: boolean): Promise<{ path: string; line: number; text: string }[]> => ipcRenderer.invoke('ide-search', cwd, query, scope, isWord),
   listChanges: (cwd: string): Promise<ChangedFile[]> => ipcRenderer.invoke('ide-status', cwd),
   listBranchChanges: (cwd: string): Promise<BranchChanges> => ipcRenderer.invoke('ide-changes', cwd),
+  listTicketRepos: (ticket: string, sessionIds: string[]): Promise<TicketRepo[]> =>
+    ipcRenderer.invoke('ticket-repos', ticket, sessionIds),
+  changeTicketRepo: (ticket: string, path: string, action: 'remove' | 'hide' | 'unhide'): Promise<void> =>
+    ipcRenderer.invoke('ticket-repo-change', ticket, path, action),
+  addTicketRepo: (ticket: string): Promise<boolean> => ipcRenderer.invoke('ticket-repo-add', ticket),
+  listHiddenTicketRepos: (ticket: string): Promise<string[]> => ipcRenderer.invoke('ticket-repos-hidden', ticket),
   getExplainDoc: (key: string): Promise<ExplainFile | null> => ipcRenderer.invoke('explain-doc', key),
   listRefChanges: (cwd: string, source: string, target: string, isPushedOnly = false): Promise<BranchChanges> =>
     ipcRenderer.invoke('ide-ref-changes', cwd, source, target, isPushedOnly),
   readRefFile: (cwd: string, source: string, target: string, rel: string, isBase: boolean): Promise<string | null> =>
     ipcRenderer.invoke('ide-ref-read', cwd, source, target, rel, isBase),
   listRefFiles: (cwd: string, source: string): Promise<string[]> => ipcRenderer.invoke('ide-ref-files', cwd, source),
+  listCommitChanges: (cwd: string, sha: string): Promise<BranchChanges> =>
+    ipcRenderer.invoke('ide-commit-changes', cwd, sha),
+  readCommitFile: (
+    cwd: string,
+    sha: string,
+    rel: string,
+    isBase: boolean
+  ): Promise<string | null> => ipcRenderer.invoke('ide-commit-read', cwd, sha, rel, isBase),
+  listCommitFiles: (cwd: string, sha: string): Promise<string[]> =>
+    ipcRenderer.invoke('ide-commit-files', cwd, sha),
+  historyRepos: (): Promise<RepoInfo[]> => ipcRenderer.invoke('history-repos'),
+  searchHistory: (query: HistoryQuery): Promise<SearchResult> =>
+    ipcRenderer.invoke('history-search', query),
+  historyAuthors: (since: HistorySince): Promise<{ name: string; email: string }[]> =>
+    ipcRenderer.invoke('history-authors', since),
+  historyContainment: (repo: string, sha: string, isDeep: boolean): Promise<LineContainment[]> =>
+    ipcRenderer.invoke('history-containment', repo, sha, isDeep),
+  historyCommitBody: (repo: string, sha: string): Promise<string> =>
+    ipcRenderer.invoke('history-commit-body', repo, sha),
+  historyTicketSummary: (hits: CommitHit[], key: string): Promise<TicketRepoSummary[]> =>
+    ipcRenderer.invoke('history-ticket-summary', hits, key),
+  historyFreshness: (): Promise<Freshness[]> => ipcRenderer.invoke('history-freshness'),
+  historyFetch: (isForced: boolean): Promise<Freshness[]> =>
+    ipcRenderer.invoke('history-fetch', isForced),
   getAgentTree: (): Promise<AgentGroup[]> => ipcRenderer.invoke('agent-tree'),
   getAgentRun: (sessionId: string, agentId: string): Promise<AgentStep[]> => ipcRenderer.invoke('agent-run', sessionId, agentId),
+  getSessionSteps: (id: string): Promise<SessionSteps> => ipcRenderer.invoke('session-steps', id),
+  takeOverPrint: (id: string, how: 'wait' | 'now'): Promise<{ error: string | null }> => ipcRenderer.invoke('print-take-over', id, how),
+  cancelPrintTakeOver: (id: string): void => {
+    void ipcRenderer.invoke('print-take-over-cancel', id)
+  },
+  isPrintTakeOverPending: (id: string): Promise<boolean> => ipcRenderer.invoke('print-take-over-pending', id),
+  consumePrintTakeOver: (id: string): Promise<boolean> => ipcRenderer.invoke('print-take-over-consume', id),
+  onPrintTakeOverDue: (cb: (id: string) => void): void => {
+    ipcRenderer.on('print-take-over-due', (_e, id) => cb(id))
+  },
   startExplain: (key: string, cwd: string, sourceSessionId: string | null): Promise<{ error: string | null; sessionId?: string }> =>
     ipcRenderer.invoke('explain-start', key, cwd, sourceSessionId),
   startReviewParts: (key: string, cwd: string, mr: { iid: number; source: string; target: string } | null): Promise<{ error: string | null; sessionId?: string }> =>

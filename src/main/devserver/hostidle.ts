@@ -1,4 +1,16 @@
-export const HOST_IDLE_MS = 30 * 60_000
+export const HOST_IDLE_MS = 60 * 60_000
+export const CHROME_INPUT_MS = 2 * 60_000
+
+export interface ChromePage {
+  isFocused: boolean
+  lastInputAt: number | null
+}
+
+export const isChromeInUse = (pages: ChromePage[], now: number): boolean => {
+  const isPageInUse = (p: ChromePage): boolean =>
+    p.isFocused || (p.lastInputAt !== null && now - p.lastInputAt < CHROME_INPUT_MS)
+  return pages.some(isPageInUse)
+}
 
 export const idleHosts = (
   openKeys: string[],

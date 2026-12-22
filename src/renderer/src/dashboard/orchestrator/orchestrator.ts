@@ -39,13 +39,44 @@ export interface RepoChoices {
   repoFor: (key: string) => string | null
 }
 
-export const repoChoices = (repos: { roots: { path: string; name: string }[]; byTicket: Record<string, string> }): RepoChoices => {
+export const repoChoices = (repos: { roots: { path: string; name: string }[]; byTicket: Record<string, string>; hintByTicket: Record<string, string> }): RepoChoices => {
   const roots = repos.roots
-  const repoFor = (key: string): string | null => repos.byTicket[key] ?? roots[0]?.path ?? null
+  const repoFor = (key: string): string | null => repos.byTicket[key] ?? repos.hintByTicket[key] ?? null
   return { roots, repoFor }
 }
 
 export const liveLast =(rows: PickRow[]): PickRow[] => [...rows.filter((r) => !r.isLive), ...rows.filter((r) => r.isLive)]
+
+export type StatusGroup = 'new' | 'started' | 'live'
+
+export const STATUS_GROUP_LABELS: Record<StatusGroup, string> = { new: 'Not started', started: 'Started', live: 'Live session' }
+
+const NOT_STARTED_STATUSES = new Set(['to do', 'backlog', 'open', 'selected for development'])
+
+export const statusGroupOf = (input: {
+  status: string | null | undefined
+  category: string | null | undefined
+  isLive: boolean
+  isWorkedOn: boolean
+}): StatusGroup => {
+  if (input.isLive) return 'live'
+  if (input.isWorkedOn) return 'started'
+  if (input.category) return input.category === 'new' ? 'new' : 'started'
+  return NOT_STARTED_STATUSES.has((input.status ?? '').toLowerCase()) ? 'new' : 'started'
+}
+
+const STATUS_GROUP_ORDER: StatusGroup[] = ['new', 'started', 'live']
+
+export const sortByStatusGroup = <T>(rows: T[], groupOf: (row: T) => StatusGroup): T[] => {
+  const rowsOfGroup = (group: StatusGroup): T[] => rows.filter((row) => groupOf(row) === group)
+  return STATUS_GROUP_ORDER.flatMap(rowsOfGroup)
+}
+
+export const groupByStatusGroup = <T>(rows: T[], groupOf: (row: T) => StatusGroup): { group: StatusGroup; rows: T[] }[] => {
+  const toGroup = (group: StatusGroup): { group: StatusGroup; rows: T[] } => ({ group, rows: rows.filter((row) => groupOf(row) === group) })
+  const isNotEmpty = (g: { rows: T[] }): boolean => g.rows.length > 0
+  return STATUS_GROUP_ORDER.map(toGroup).filter(isNotEmpty)
+}
 
 const STATE_LABELS: Record<JobState, string> = {
   queued: 'queued',

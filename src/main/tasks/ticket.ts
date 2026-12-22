@@ -2,6 +2,10 @@ const TICKET = /[A-Z][A-Z0-9]+-\d+/
 const TICKET_ALL = /\b[A-Z][A-Z0-9]+-\d+\b/g
 const NOT_TICKETS = ['UTF', 'SHA', 'ISO', 'RFC', 'CVE', 'ES', 'HTTP', 'TLS', 'MD']
 
+const TICKET_KEY = /^[A-Z][A-Z0-9]+-\d+$/
+
+export const isTicketKey = (text: string): boolean => TICKET_KEY.test(text)
+
 export function branchTicket(gitBranch: string | null): string | null {
   return gitBranch?.match(TICKET)?.[0] ?? null
 }

@@ -13,6 +13,7 @@ import TaskTile from '../panel/TaskTile.vue'
 import SessionWorkList from '../sessions/SessionWorkList.vue'
 import { sessionWorkRows, WITH_SESSION_FLAG } from '../sessions/sessionwork'
 import type { Session } from '../../types'
+import { preferMain } from './sideruns'
 
 const props = defineProps<{
   rows: TaskRow[]
@@ -51,8 +52,9 @@ const { now, finished, toggleFinish } = useWorkday()
 const isFinished = (row: TaskRow): boolean => isTodayOnly.value && finished.value.includes(row.key)
 const matching = computed(() => filterRows(props.rows, query.value).filter((r) => !isTodayOnly.value || isActiveToday(r.sessions, now.value)))
 const visible = computed(() => matching.value.filter((r) => !isFinished(r)))
-const liveSession = (r: TaskRow): Session | null => {
-  const live = r.sessions.filter((s) => s.isLive)
+const liveSession = (r: TaskRow, isMainOnly = false): Session | null => {
+  const liveAll = r.sessions.filter((s) => s.isLive)
+  const live = isMainOnly ? preferMain(liveAll) : liveAll
   if (!live.length) return null
   return live.find((s) => s.status === 'waiting') ?? live.find((s) => s.status === 'working') ?? live[0]
 }
@@ -167,7 +169,7 @@ const toggleOutside = (key: string): void => {
         :summary="r.summary"
         :priority="r.priority"
         :mr="mrOf(r) ?? null"
-        :session="liveSession(r)"
+        :session="liveSession(r, true)"
         :is-selected="selectedKey === r.key"
         :class="{
           'has-session': r.sessions.some((s) => s.isLive),

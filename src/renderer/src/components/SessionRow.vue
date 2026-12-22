@@ -187,6 +187,7 @@ function ago(ms: number): string {
       <div v-if="(session.ticket && !isCompact) || meta()" class="line meta">
         <span v-if="session.ticket && !isCompact" class="ticket" @click.stop="openTicket">{{ session.ticket }}</span>
         <span v-if="session.manualTicket && !isCompact" class="pin" title="Ticket set manually">📌</span>
+        <span v-if="session.isSideRun && session.ticket && !isCompact" class="sidebadge">side run</span>
         <span v-if="isCompact" class="metinfo">{{ session.projectName }}</span>
         <span v-if="meta()" class="metinfo" :class="`ctx-${contextLevel(session.contextTokens)}`">{{ meta() }}</span>
       </div>
@@ -279,6 +280,10 @@ function ago(ms: number): string {
   font-size: 9px;
   opacity: 0.7;
   margin-left: -2px;
+}
+.sidebadge {
+  font-size: 10px;
+  color: var(--warn);
 }
 .actions {
   position: absolute;

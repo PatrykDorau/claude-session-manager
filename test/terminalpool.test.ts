@@ -27,6 +27,7 @@ vi.mock('@xterm/addon-fit', () => {
 })
 
 vi.mock('../src/renderer/src/dashboard/terminal/termclipboard', () => ({ attachClipboard: vi.fn() }))
+vi.mock('../src/renderer/src/dashboard/terminal/termlinks', () => ({ attachLinks: vi.fn() }))
 
 const closeTerminal = vi.fn()
 const detachListeners: ((id: string) => void)[] = []
@@ -38,7 +39,12 @@ const onPtyAttached = (cb: (id: string, cols: number, rows: number) => void): vo
   attachListeners.push(cb)
 }
 
-const dataListeners: ((id: string, chunk: string) => void)[] = []
+const stopListeners: ((id: string) => void)[] = []
+const onPtyStopped = (cb: (id: string) => void): void => {
+  stopListeners.push(cb)
+}
+
+const dataListeners:((id: string, chunk: string) => void)[] = []
 const onPtyData = (cb: (id: string, chunk: string) => void): void => {
   dataListeners.push(cb)
 }
@@ -46,6 +52,12 @@ const rekeyListeners: ((from: string, to: string) => void)[] = []
 const onPtyRekey = (cb: (from: string, to: string) => void): void => {
   rekeyListeners.push(cb)
 }
+const ratioListeners: (() => void)[] = []
+const matchMedia = vi.fn(() => ({
+  addEventListener: (_type: string, cb: () => void): void => {
+    ratioListeners.push(cb)
+  }
+}))
 const fakeElement = ():{ className: string; remove: () => void } => ({
   className: '',
   remove: vi.fn()
@@ -55,11 +67,14 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.stubGlobal('document', { createElement: fakeElement })
   vi.stubGlobal('window', {
+    devicePixelRatio: 1.5,
+    matchMedia,
     api: {
       onPtyData,
       onPtyRekey,
       onPtyExit: vi.fn(),
       onPtyDetached,
+      onPtyStopped,
       onPtyAttached,
       writeTerminal: vi.fn(),
       resizeTerminal: vi.fn(),
@@ -104,6 +119,50 @@ describe('releaseTerminal', () => {
   })
 })
 
+describe('refitTerminal', () => {
+  it('remeasures, fits and sends the size to the pty of the shown terminal', async () => {
+    const { acquireTerminal, releaseTerminal, refitTerminal } = await import('../src/renderer/src/dashboard/terminal/terminalpool')
+    const entry = acquireTerminal('refit')
+    Object.assign(entry.element, { isConnected: true })
+    refitTerminal(entry)
+    expect(entry.term.resize).toHaveBeenCalledWith(80, 24)
+    expect(entry.fit.fit).toHaveBeenCalled()
+    expect(window.api.resizeTerminal).toHaveBeenCalledWith('refit', 80, 24)
+    releaseTerminal('refit')
+    vi.runAllTimers()
+  })
+
+  it('does nothing while the terminal is not in the page', async () => {
+    const { acquireTerminal, releaseTerminal, refitTerminal } = await import('../src/renderer/src/dashboard/terminal/terminalpool')
+    const entry = acquireTerminal('hidden')
+    refitTerminal(entry)
+    expect(entry.fit.fit).not.toHaveBeenCalled()
+    releaseTerminal('hidden')
+    vi.runAllTimers()
+  })
+})
+
+describe('screen scale change', () => {
+  it('refits the shown terminals and sends their size to the pty when devicePixelRatio changes', async () => {
+    const { acquireTerminal, releaseTerminal } =
+      await import('../src/renderer/src/dashboard/terminal/terminalpool')
+    const shown = acquireTerminal('shown')
+    Object.assign(shown.element, { isConnected: true, clientWidth: 400, clientHeight: 300 })
+    const hidden = acquireTerminal('offscreen')
+    expect(matchMedia).toHaveBeenCalledWith('(resolution: 1.5dppx)')
+    const calls = matchMedia.mock.calls.length
+    ratioListeners.splice(0).forEach((cb) => cb())
+    expect(shown.fit.fit).toHaveBeenCalled()
+    expect(window.api.resizeTerminal).toHaveBeenCalledWith('shown', 80, 24)
+    expect(hidden.fit.fit).not.toHaveBeenCalled()
+    expect(matchMedia.mock.calls.length).toBe(calls + 1)
+    expect(ratioListeners).toHaveLength(1)
+    releaseTerminal('shown')
+    releaseTerminal('offscreen')
+    vi.runAllTimers()
+  })
+})
+
 describe('pty-rekey', () => {
   it('keeps the attached terminal when the view swaps the cleared id back to the old one', async () => {
     const { acquireTerminal, releaseTerminal } = await import('../src/renderer/src/dashboard/terminal/terminalpool')
@@ -140,6 +199,26 @@ describe('pty-detached', () => {
     releaseTerminal('slept')
     vi.runAllTimers()
     expect(closeTerminal).not.toHaveBeenCalled()
+  })
+})
+
+describe('pty-stopped', () => {
+  it('marks the entry stopped without waiting to attach again and tells its views', async () => {
+    const { acquireTerminal, releaseTerminal } = await import('../src/renderer/src/dashboard/terminal/terminalpool')
+    const entry = acquireTerminal('stopped')
+    entry.isAttached = true
+    const onStop = vi.fn()
+    const onDetach = vi.fn()
+    entry.onStop.add(onStop)
+    entry.onDetach.add(onDetach)
+    const stopIt = (cb: (id: string) => void): void => cb('stopped')
+    stopListeners.forEach(stopIt)
+    expect(entry.isAttached).toBe(false)
+    expect(entry.isWaitingToAttach).toBe(false)
+    expect(onStop).toHaveBeenCalledTimes(1)
+    expect(onDetach).not.toHaveBeenCalled()
+    releaseTerminal('stopped')
+    vi.runAllTimers()
   })
 })
 

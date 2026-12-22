@@ -12,7 +12,9 @@ export const parseMrState = (json: any): MrState => ({
   hasConflicts: json?.has_conflicts === true,
   behind: typeof json?.diverged_commits_count === 'number' ? json.diverged_commits_count : 0,
   pipeline: asText(json?.head_pipeline?.status) || null,
-  canMerge: json?.user?.can_merge === true
+  canMerge: json?.user?.can_merge === true,
+  isRebasing: json?.rebase_in_progress === true,
+  mergeError: asText(json?.merge_error) || null
 })
 
 export const parseApprovals = (json: any, myId: number | null): MrApprovals => {
@@ -219,7 +221,7 @@ export const fetchMrStatus = async (base: string, token: string, projectId: numb
     myIdCache = typeof me.json?.id === 'number' ? me.json.id : null
   }
   const [mr, approvals, discussions, drafts, diffs, commits] = await Promise.all([
-    request(base, token, 'GET', `${mrPath(projectId, iid)}?include_diverged_commits_count=true&render_html=true`),
+    request(base, token, 'GET', `${mrPath(projectId, iid)}?include_diverged_commits_count=true&include_rebase_in_progress=true&render_html=true`),
     request(base, token, 'GET', `${mrPath(projectId, iid)}/approvals`),
     fetchAllPages(base, token, `${mrPath(projectId, iid)}/discussions`),
     fetchAllPages(base, token, `${mrPath(projectId, iid)}/draft_notes`),

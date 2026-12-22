@@ -385,6 +385,7 @@ onBeforeUnmount(() => {
         :session-id="session.id"
         :project-name="session.projectName"
         :slept-at="session.sleptAt"
+        :is-side-run="session.isSideRun"
         @pointerdown.capture="markTerminal"
         @keydown.capture="markTerminal"
         @mode="mode = $event"

@@ -9,6 +9,8 @@ import {
   applyName,
   applyFinished,
   applyTicketOverride,
+  applyTicketRepo,
+  pruneTicketRepos,
   applyTicketWatched,
   applyTicketFinished,
   overrideTicket,
@@ -24,6 +26,9 @@ const base: State = {
   finished: [],
   finishOptOut: [],
   ticketOverride: {},
+  ticketRepos: {},
+  ticketReposHidden: {},
+  sideRuns: [],
   jira: {},
   watchedTickets: [],
   finishedTickets: [],
@@ -194,6 +199,13 @@ describe('store pure transforms', () => {
     s = applyTicketOverride(s, 'a', null)
     expect(s.ticketOverride).toEqual({ b: '' })
   })
+  it('applyTicketOverride drops the side-run marker on unpin only', () => {
+    let s: State = { ...base, sideRuns: ['a', 'b'] }
+    s = applyTicketOverride(s, 'a', 'ACKAN-2')
+    expect(s.sideRuns).toEqual(['a', 'b'])
+    s = applyTicketOverride(s, 'a', null)
+    expect(s.sideRuns).toEqual(['b'])
+  })
   it('resolveById reads an exact key, then a short-id prefix key of 8+ chars', () => {
     const map = { '2e738d2a-ae89-4b81': 'full', '2e738d2a': 'short', abc: 'tiny' }
     expect(resolveById(map, '2e738d2a-ae89-4b81')).toBe('full')
@@ -221,6 +233,9 @@ describe('store io', () => {
       finished: ['f'],
       finishOptOut: ['o'],
       ticketOverride: { z: 'ACKAN-1' },
+      ticketRepos: { 'ACKAN-1': ['C:/P/a'] },
+      ticketReposHidden: { 'ACKAN-1': ['C:/P/b'] },
+      sideRuns: ['z'],
       jira: { 'ACKAN-1': { status: 'Done', summary: 'Tytuł' } },
       watchedTickets: ['ACKAN-1'],
       finishedTickets: ['ACKAN-2'],
@@ -290,6 +305,13 @@ describe('dashboard state', () => {
   })
   it('reads the legacy factoryLastRun when insightsLastRun is missing', () => {
     expect(load({ factoryLastRun: 1700000000000 }).insightsLastRun).toBe(1700000000000)
+  })
+  it('defaults sideRuns when missing or not an array', () => {
+    expect(load({}).sideRuns).toEqual([])
+    expect(load({ sideRuns: 'x' }).sideRuns).toEqual([])
+  })
+  it('keeps only string side run ids', () => {
+    expect(load({ sideRuns: ['a', 3, null, 'b'] }).sideRuns).toEqual(['a', 'b'])
   })
   it('drops non-string starred keys', () => {
     expect(load({ starred: ['A-1', 3] }).starred).toEqual(['A-1'])
@@ -454,5 +476,63 @@ describe('chrome ports per ticket', () => {
     writeFileSync(file, '{}')
     expect(loadState(file).chromePorts).toEqual({})
     rmSync(dir, { recursive: true, force: true })
+  })
+})
+
+describe('ticket repos', () => {
+  it('keeps only string entries and defaults to empty', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'css-'))
+    const file = join(dir, 'state.json')
+    writeFileSync(
+      file,
+      JSON.stringify({ ticketRepos: { K: ['C:/a', 3], L: 'x' }, ticketReposHidden: { K: ['C:/b', null] } })
+    )
+    expect(loadState(file).ticketRepos).toEqual({ K: ['C:/a'] })
+    expect(loadState(file).ticketReposHidden).toEqual({ K: ['C:/b'] })
+    writeFileSync(file, '{}')
+    expect(loadState(file).ticketRepos).toEqual({})
+    expect(loadState(file).ticketReposHidden).toEqual({})
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('add dedupes by folder, remove deletes the emptied key', () => {
+    let s = applyTicketRepo(base, 'K', 'C:\\a', 'add')
+    s = applyTicketRepo(s, 'K', 'c:/a/', 'add')
+    expect(s.ticketRepos).toEqual({ K: ['C:\\a'] })
+    expect(applyTicketRepo(s, 'K', 'C:/a', 'remove').ticketRepos).toEqual({})
+  })
+
+  it('hide dedupes, unhide deletes the emptied key', () => {
+    let s = applyTicketRepo(base, 'K', 'C:/a', 'hide')
+    s = applyTicketRepo(s, 'K', 'c:\\a\\', 'hide')
+    expect(s.ticketReposHidden).toEqual({ K: ['C:/a'] })
+    expect(applyTicketRepo(s, 'K', 'C:/a', 'unhide').ticketReposHidden).toEqual({})
+  })
+
+  it('add unhides a hidden folder', () => {
+    const hidden = applyTicketRepo(base, 'K', 'C:/a', 'hide')
+    const added = applyTicketRepo(hidden, 'K', 'c:\\a\\', 'add')
+    expect(added.ticketRepos).toEqual({ K: ['c:\\a\\'] })
+    expect(added.ticketReposHidden).toEqual({})
+    const listed = { ...base, ticketRepos: { K: ['C:/a'] }, ticketReposHidden: { K: ['C:/a'] } }
+    expect(applyTicketRepo(listed, 'K', 'C:/a', 'add').ticketReposHidden).toEqual({})
+  })
+
+  it('remove of a missing path keeps the value', () => {
+    expect(applyTicketRepo(base, 'K', 'C:/a', 'remove')).toEqual(base)
+    expect(applyTicketRepo(base, 'K', 'C:/a', 'unhide')).toEqual(base)
+  })
+
+  it('pruneTicketRepos drops missing folders and keeps the object when unchanged', () => {
+    const s = {
+      ...base,
+      ticketRepos: { K: ['C:/gone', 'C:/ok'], L: ['C:/gone'] },
+      ticketReposHidden: { K: ['C:/gone'] }
+    }
+    const pruned = pruneTicketRepos(s, (p) => p !== 'C:/gone')
+    expect(pruned.ticketRepos).toEqual({ K: ['C:/ok'] })
+    expect(pruned.ticketReposHidden).toEqual({})
+    const kept = { ...base, ticketRepos: { K: ['C:/ok'] } }
+    expect(pruneTicketRepos(kept, () => true)).toBe(kept)
   })
 })

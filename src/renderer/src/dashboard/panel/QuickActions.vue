@@ -51,6 +51,7 @@ const blockedReason = computed(() => {
   if (!props.mode) return 'Connecting to the session…'
   if (props.mode === 'resume') return 'The session is closed. Resume it above to write to it.'
   if (props.mode === 'external') return 'The session runs in another terminal. Write to it there.'
+  if (props.mode === 'print') return 'The session is a headless run. Take it over above to write to it.'
   if (props.mode === 'elsewhere' && !props.takeOver) return 'The session is open in VS Code. Take it over above to write from here.'
   return null
 })
